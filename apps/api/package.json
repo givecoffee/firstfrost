@@ -1,0 +1,22 @@
+{
+  "name": "@firstfrost/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hono API: sync endpoint and auth. Runs TypeScript directly on Node 26.",
+  "exports": {
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env --watch src/index.ts",
+    "start": "node src/index.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@firstfrost/core": "workspace:*",
+    "@hono/node-server": "2.1.11",
+    "hono": "4.13.24",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@firstfrost/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Background jobs (forecast pulls, frost checks). RabbitMQ consumer arrives in W06.",
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env --watch src/index.ts",
+    "start": "node src/index.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@firstfrost/core": "workspace:*",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  }
+}

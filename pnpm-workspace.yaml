@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Exact versions on `pnpm add`; every new dependency needs a one-line reason in its PR.
+saveExact: true
+# Only these packages may run install scripts.
+onlyBuiltDependencies:
+  - esbuild

@@ -1,0 +1,32 @@
+{
+  "name": "@firstfrost/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first React client. Reads from the on-device DB; the API is a sync endpoint.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@firstfrost/core": "workspace:*",
+    "@tanstack/react-router": "1.171.0",
+    "hono": "4.13.24",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.17",
+    "@firstfrost/api": "workspace:*",
+    "@rolldown/plugin-babel": "0.3.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "babel-plugin-react-compiler": "1.0.0",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.2"
+  }
+}
