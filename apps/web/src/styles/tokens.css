@@ -1,34 +1,42 @@
 /*
- * Design tokens: the single source for color, type, space, radius, motion.
- * Placeholder values until DESIGN.md (v0.5). Tailwind reads these via @theme
- * in app.css; the v0.5 CSS Modules migration reads the same variables (ADR-004).
+ * Design tokens. Every color, size and duration in the app comes from here, so the
+ * v0.5 design system (ADR-004) can restyle everything by editing this one file.
+ * Contrast: --text and --muted on --bg both clear WCAG AA (4.5:1) for body text.
  */
 :root {
-  --ff-color-bg: oklch(98% 0.005 240);
-  --ff-color-surface: oklch(100% 0 0);
-  --ff-color-text: oklch(22% 0.02 250);
-  --ff-color-text-muted: oklch(45% 0.02 250);
-  --ff-color-accent: oklch(55% 0.12 230);
-  --ff-color-ok: oklch(52% 0.13 150);
-  --ff-color-warn: oklch(55% 0.16 60);
+  --bg: #0d1411;
+  --surface: #141e19;
+  --surface-raised: #1b2822;
+  --border: #2a3a32;
+  --text: #e6efe9;
+  --muted: #9db3a6;
+  --accent: #8fd3b0;
+  --accent-ink: #0d1411;
+  --frost: #b9dcf2;
+  --danger: #ff9f8f;
 
-  --ff-font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --ff-radius-md: 0.75rem;
-  --ff-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ff-duration-base: 200ms;
-}
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: ui-serif, 'Iowan Old Style', Georgia, serif;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ff-color-bg: oklch(18% 0.015 250);
-    --ff-color-surface: oklch(23% 0.015 250);
-    --ff-color-text: oklch(94% 0.01 240);
-    --ff-color-text-muted: oklch(72% 0.015 240);
-  }
+  --step--1: 0.875rem;
+  --step-0: 1rem;
+  --step-1: 1.25rem;
+  --step-3: clamp(1.9rem, 1.4rem + 2.4vw, 3rem);
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+
+  --radius: 10px;
+  --duration: 160ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --ff-duration-base: 0ms;
+    --duration: 0ms;
   }
 }

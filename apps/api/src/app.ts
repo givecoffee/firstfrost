@@ -2,25 +2,22 @@ import type { HealthResponse } from '@firstfrost/core'
 import { Hono } from 'hono'
 import { requestId } from 'hono/request-id'
 import { secureHeaders } from 'hono/secure-headers'
-import type { Logger } from 'pino'
+import { sql } from 'kysely'
+import { adminRoutes } from './admin/routes.ts'
+import { loadSession, requireAuth } from './auth/middleware.ts'
+import { authRoutes } from './auth/routes.ts'
+import { fail } from './http/errors.ts'
+import type { AppEnv, Deps } from './http/types.ts'
 
-interface Env {
-  Variables: { requestId: string }
-}
+const VERSION = process.env.GIT_SHA ?? 'dev'
 
-const VERSION = process.env['GIT_SHA'] ?? 'dev'
+export function createApp(deps: Deps) {
+  const { logger } = deps
+  const app = new Hono<AppEnv>()
 
-/**
- * Builds the app without starting a server, so tests call it in-process.
- * Routes are chained so `AppType` carries every route for the typed client.
- */
-export function createApp(logger: Logger) {
-  const app = new Hono<Env>()
-
-  // Correlation id on every request; Caddy will forward its own in production.
-  app.use(requestId({ headerName: 'X-Request-Id' }))
-  app.use(secureHeaders({ xFrameOptions: 'DENY' }))
-  app.use(async (c, next) => {
+  // Correlation id on every request and every log line, from the first request on.
+  app.use('*', requestId({ headerName: 'X-Request-Id' }))
+  app.use('*', async (c, next) => {
     const started = performance.now()
     await next()
     logger.info({
@@ -32,22 +29,77 @@ export function createApp(logger: Logger) {
     })
   })
 
-  app.onError((error, c) => {
-    logger.error({ requestId: c.get('requestId'), err: error }, 'unhandled error')
-    // Never leak internals to the client; the request id links to the log line.
-    return c.json({ error: 'internal_error', requestId: c.get('requestId') }, 500)
-  })
+  app.use(
+    '*',
+    secureHeaders({
+      // The API only ever returns JSON, so it can lock everything down.
+      contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+      xFrameOptions: 'DENY',
+      referrerPolicy: 'no-referrer',
+    }),
+  )
 
-  const routes = app.basePath('/api').get('/healthz', (c) =>
-    c.json({
-      status: 'ok',
+  const api = new Hono<AppEnv>()
+
+  // Public and cheap: used by the container health check and the web app.
+  api.get('/healthz', async (c) => {
+    const body = (status: HealthResponse['status']): HealthResponse => ({
+      status,
       service: 'api',
       version: VERSION,
       time: new Date().toISOString(),
-    } satisfies HealthResponse),
-  )
+    })
+    try {
+      await sql`select 1`.execute(deps.db)
+      return c.json(body('ok'))
+    } catch {
+      return c.json(body('unavailable'), 503)
+    }
+  })
 
-  return routes
+  api.use('*', async (c, next) => {
+    await next()
+    c.header('Cache-Control', 'no-store') // auth responses never belong in a shared cache
+  })
+
+  // CSRF, layer 1: state-changing requests must be JSON. Browsers can't send a
+  // cross-site JSON request without a CORS preflight, and this API answers no preflights.
+  api.use('*', async (c, next) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+      const type = c.req.header('content-type') ?? ''
+      if (!type.toLowerCase().startsWith('application/json')) return fail(c, 415, 'Send JSON.')
+    }
+    await next()
+  })
+  // Layer 2: reject writes a browser tells us came from another site. (hono/csrf only
+  // checks form content types, which layer 1 already blocks, so this checks every write.)
+  // Non-browser clients send neither header and fall through to the session check.
+  // Layer 3 is the SameSite=Lax cookie.
+  api.use('*', async (c, next) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+      const origin = c.req.header('origin')
+      const site = c.req.header('sec-fetch-site')
+      if ((origin && origin !== deps.config.appOrigin) || site === 'cross-site') {
+        return fail(c, 403, 'Cross-site request blocked.')
+      }
+    }
+    await next()
+  })
+
+  api.use('*', loadSession(deps))
+
+  api.route('/auth', authRoutes(deps))
+  api.get('/me', requireAuth, (c) => c.json({ user: c.get('user') }))
+  api.route('/admin', adminRoutes(deps))
+
+  app.route('/api', api)
+
+  app.notFound((c) => fail(c, 404, 'Not found.'))
+  app.onError((err, c) => {
+    // Full error in the log, never in the response. The request id links the two.
+    logger.error({ requestId: c.get('requestId'), err }, 'unhandled error')
+    return fail(c, 500, 'Something went wrong.')
+  })
+
+  return app
 }
-
-export type AppType = ReturnType<typeof createApp>

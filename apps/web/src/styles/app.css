@@ -1,21 +1,228 @@
-@import 'tailwindcss';
-@import './tokens.css';
-
-/* Expose tokens as Tailwind utilities (bg-bg, text-muted, rounded-md, ...). */
-@theme inline {
-  --color-bg: var(--ff-color-bg);
-  --color-surface: var(--ff-color-surface);
-  --color-text: var(--ff-color-text);
-  --color-muted: var(--ff-color-text-muted);
-  --color-accent: var(--ff-color-accent);
-  --color-ok: var(--ff-color-ok);
-  --color-warn: var(--ff-color-warn);
-  --font-sans: var(--ff-font-sans);
-  --radius-md: var(--ff-radius-md);
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 body {
-  background: var(--ff-color-bg);
-  color: var(--ff-color-text);
-  font-family: var(--ff-font-sans);
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--step-0) / 1.55 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1 {
+  font: 500 var(--step-3) / 1.1 var(--font-display);
+  letter-spacing: -0.01em;
+  margin: 0 0 var(--space-4);
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--frost);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  left: -999px;
+}
+.skip:focus {
+  left: var(--space-4);
+  top: var(--space-4);
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font: 600 var(--step-1) / 1 var(--font-display);
+  color: var(--text);
+  text-decoration: none;
+}
+
+nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: var(--space-12) var(--space-6);
+}
+
+.hero {
+  max-width: 40rem;
+}
+.eyebrow {
+  margin: 0 0 var(--space-2);
+  color: var(--frost);
+  font-size: var(--step--1);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.lede {
+  color: var(--muted);
+  font-size: var(--step-1);
+}
+.actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-8);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-8);
+}
+.narrow {
+  max-width: 26rem;
+  margin-inline: auto;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+form {
+  display: grid;
+  gap: var(--space-4);
+}
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+label {
+  font-weight: 500;
+}
+input {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 4px);
+  padding: var(--space-3);
+  min-height: 44px;
+}
+input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+.field-error,
+.form-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--step--1);
+}
+
+button,
+.button {
+  font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--space-6);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-decoration: none;
+  cursor: pointer;
+  transition: opacity var(--duration) ease;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.ghost {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-6);
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-4);
+  margin-block: var(--space-6);
+}
+.stat {
+  display: grid;
+  background: var(--surface-raised);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+}
+.stat-value {
+  font: 500 var(--step-3) / 1 var(--font-display);
+}
+.stat-label {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+caption {
+  text-align: left;
+  color: var(--muted);
+  padding-bottom: var(--space-2);
+}
+th,
+td {
+  text-align: left;
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+th {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .site-header {
+    padding-inline: var(--space-4);
+  }
+  main {
+    padding: var(--space-8) var(--space-4);
+  }
+  table {
+    display: block;
+    overflow-x: auto;
+  }
 }

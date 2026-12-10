@@ -66,7 +66,14 @@ The prototype's main structural flaw was domain rules buried in UI files: frost 
 
 - Routing starts code-based (no router codegen plugin). Revisit when there are enough screens for file-based routing to pay off.
 - React Compiler 1.0 runs through `@rolldown/plugin-babel` with `reactCompilerPreset()`. `@vitejs/plugin-react` 6 also offers a Rust port behind `compiler: true`; it's marked experimental, so it isn't used yet.
-- Dexie, vite-plugin-pwa, React Aria, Motion, Kysely, RabbitMQ, and Valkey are not installed yet; each arrives with its issue.
+- Dexie, vite-plugin-pwa, React Aria, Motion, RabbitMQ, and Valkey are not installed yet; each arrives with its issue.
+
+## Week 02 notes (2026-12-09)
+
+- The auth slice (ADR-005, ADR-006) brings Kysely, `pg`, `@node-rs/argon2`, and esbuild (bundles the API image). Its zod schemas live in `packages/core/src/auth.ts`.
+- `apps/web` temporarily uses plain CSS and a small hand-written router instead of Tailwind and TanStack Router, per the ADR-004 amendment. The typed Hono client comes back with that follow-up.
+- `noPropertyAccessFromIndexSignature` was dropped from `tsconfig.base.json`: it only forces `env['X']` over `env.X` and conflicted with the auth code. All other strict flags stay.
+- Unit tests run in CI on every PR; API integration tests run in a second job against Postgres started with the same compose file and role script as local dev.
 
 ## Revisit
 

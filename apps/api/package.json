@@ -4,19 +4,27 @@
   "private": true,
   "type": "module",
   "description": "Hono API: sync endpoint and auth. Runs TypeScript directly on Node 26.",
-  "exports": {
-    "./client": "./src/client.ts"
-  },
   "scripts": {
-    "dev": "node --env-file-if-exists=../../.env --watch src/index.ts",
-    "start": "node src/index.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "dev": "node --env-file-if-exists=../../.env --watch src/server.ts",
+    "start": "node src/server.ts",
+    "migrate": "node --env-file-if-exists=../../.env src/db/migrate.ts",
+    "admin:promote": "node --env-file-if-exists=../../.env src/cli/promote.ts",
+    "build": "esbuild src/server.ts src/db/migrate.ts src/cli/promote.ts --bundle --platform=node --format=esm --target=node26 --outdir=dist --external:@node-rs/argon2 --external:pg --external:pino --minify --sourcemap",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
   },
   "dependencies": {
     "@firstfrost/core": "workspace:*",
     "@hono/node-server": "2.1.11",
+    "@node-rs/argon2": "2.2.2",
     "hono": "4.13.24",
+    "kysely": "0.29.9",
+    "pg": "8.23.1",
     "pino": "10.4.0",
     "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "esbuild": "0.28.2"
   }
 }

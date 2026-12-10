@@ -1,14 +1,77 @@
-import { logLevel, parseConfig } from '@firstfrost/core'
+import { readFileSync } from 'node:fs'
+import { logLevel } from '@firstfrost/core'
 import { z } from 'zod'
 
-const schema = z.object({
-  API_HOST: z.string().min(1).default('127.0.0.1'),
-  API_PORT: z.coerce.number().int().min(1).max(65535).default(8787),
-  LOG_LEVEL: logLevel.default('info'),
+/**
+ * Reads NAME from the environment, or the file named by NAME_FILE.
+ * Docker secrets are mounted as files, which keeps them out of `docker inspect`
+ * and out of the process environment.
+ */
+export function secret(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const file = env[`${name}_FILE`]
+  if (file) return readFileSync(file, 'utf8').trim()
+  return env[name]
+}
+
+/** Every setting must be provided explicitly (.env locally, compose in containers). No silent fallbacks. */
+const required = (name: string) =>
+  z.string({ error: `${name} is required` }).min(1, `${name} is required`)
+
+const ConfigSchema = z.object({
+  nodeEnv: z.enum(['development', 'test', 'production'], {
+    error: 'NODE_ENV must be development, test or production',
+  }),
+  port: z.coerce.number({ error: 'PORT is required' }).int().min(1).max(65535),
+  host: required('HOST'),
+  db: z.object({
+    host: required('DB_HOST'),
+    port: z.coerce.number({ error: 'DB_PORT is required' }).int(),
+    database: required('DB_NAME'),
+    user: required('DB_USER'),
+    password: required('DB_PASSWORD or DB_PASSWORD_FILE'),
+  }),
+  /** Exact origin of the web app, e.g. https://firstfrost.app. Used for the CSRF origin check. */
+  appOrigin: z.url({ error: 'APP_ORIGIN must be a full origin like http://localhost:5173' }),
+  /** Secure cookies + __Host- prefix. Must be true in production (HTTPS). */
+  cookieSecure: z.boolean({ error: 'COOKIE_SECURE must be true or false' }),
+  /**
+   * Header that carries the real client IP when behind a proxy you control
+   * (cf-connecting-ip behind Cloudflare). Empty = use the socket address.
+   * Never trust this header unless every request really comes through that proxy.
+   */
+  trustProxyHeader: z.string(),
+  logLevel: logLevel.default('info'),
 })
 
-export type ApiConfig = z.infer<typeof schema>
+export type Config = z.infer<typeof ConfigSchema>
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
-  return parseConfig('api', schema, env)
+const bool = (value: string | undefined) =>
+  value === 'true' ? true : value === 'false' ? false : undefined
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const result = ConfigSchema.safeParse({
+    nodeEnv: env.NODE_ENV,
+    port: env.PORT,
+    host: env.HOST,
+    db: {
+      host: env.DB_HOST,
+      port: env.DB_PORT,
+      database: env.DB_NAME,
+      user: env.DB_USER,
+      password: secret('DB_PASSWORD', env),
+    },
+    appOrigin: env.APP_ORIGIN,
+    cookieSecure: bool(env.COOKIE_SECURE),
+    trustProxyHeader: (env.TRUST_PROXY_HEADER ?? '').toLowerCase(),
+    logLevel: env.LOG_LEVEL,
+  })
+  if (!result.success) {
+    // Fail at startup with every missing setting listed, instead of running half-configured.
+    const problems = result.error.issues.map((i) => `  - ${i.message}`).join('\n')
+    throw new Error(`Invalid configuration:\n${problems}\nSee .env.example.`)
+  }
+  if (result.data.nodeEnv === 'production' && !result.data.cookieSecure) {
+    throw new Error('COOKIE_SECURE must be true in production')
+  }
+  return result.data
 }
