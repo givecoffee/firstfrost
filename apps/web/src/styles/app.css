@@ -1,0 +1,21 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+/* Expose tokens as Tailwind utilities (bg-bg, text-muted, rounded-md, ...). */
+@theme inline {
+  --color-bg: var(--ff-color-bg);
+  --color-surface: var(--ff-color-surface);
+  --color-text: var(--ff-color-text);
+  --color-muted: var(--ff-color-text-muted);
+  --color-accent: var(--ff-color-accent);
+  --color-ok: var(--ff-color-ok);
+  --color-warn: var(--ff-color-warn);
+  --font-sans: var(--ff-font-sans);
+  --radius-md: var(--ff-radius-md);
+}
+
+body {
+  background: var(--ff-color-bg);
+  color: var(--ff-color-text);
+  font-family: var(--ff-font-sans);
+}

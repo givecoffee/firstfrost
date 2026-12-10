@@ -1,0 +1,34 @@
+/*
+ * Design tokens: the single source for color, type, space, radius, motion.
+ * Placeholder values until DESIGN.md (v0.5). Tailwind reads these via @theme
+ * in app.css; the v0.5 CSS Modules migration reads the same variables (ADR-004).
+ */
+:root {
+  --ff-color-bg: oklch(98% 0.005 240);
+  --ff-color-surface: oklch(100% 0 0);
+  --ff-color-text: oklch(22% 0.02 250);
+  --ff-color-text-muted: oklch(45% 0.02 250);
+  --ff-color-accent: oklch(55% 0.12 230);
+  --ff-color-ok: oklch(52% 0.13 150);
+  --ff-color-warn: oklch(55% 0.16 60);
+
+  --ff-font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ff-radius-md: 0.75rem;
+  --ff-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ff-duration-base: 200ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ff-color-bg: oklch(18% 0.015 250);
+    --ff-color-surface: oklch(23% 0.015 250);
+    --ff-color-text: oklch(94% 0.01 240);
+    --ff-color-text-muted: oklch(72% 0.015 240);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ff-duration-base: 0ms;
+  }
+}
