@@ -1,8 +1,12 @@
 # FirstFrost stack. Run `sh scripts/init-secrets.sh` once before the first `docker compose up`.
 #
-# Network layout:
-#   data  internal: no route to the internet; only Postgres, the migrator and the API
-#   edge  ordinary bridge; the API publishes 127.0.0.1:8081 for Caddy on the host
+# Network layout (ADR-009):
+#   edge  172.31.10.0/24  public tier. Only the load balancer, which publishes 127.0.0.1:8081
+#                         for Caddy on the host (and the Cloudflare Tunnel behind it).
+#   app   172.31.20.0/24  private tier, internal. The load balancer and the API replicas.
+#   data  172.31.30.0/24  data tier, internal. Postgres, the migrator and the API.
+# The load balancer is the only container on both a public and a private network. The API
+# publishes no port, so nothing outside Docker can reach a replica except through it.
 # Nothing listens on a public interface. Docker-published ports bypass UFW, so
 # binding to 127.0.0.1 is what actually keeps them private.
 
@@ -23,9 +27,25 @@ secrets:
     file: ./secrets/db_app_password
 
 networks:
+  edge:
+    ipam:
+      config: [{ subnet: 172.31.10.0/24 }]
+  app:
+    internal: true
+    # Docker 28+: no gateway address on the host, so even the server itself can't reach
+    # a container on this network directly. Without it, root on the host could.
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config: [{ subnet: 172.31.20.0/24 }]
   data:
     internal: true
-  edge: {}
+    # Docker 28+: no gateway address on the host, so even the server itself can't reach
+    # a container on this network directly. Without it, root on the host could.
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config: [{ subnet: 172.31.30.0/24 }]
 
 volumes:
   pgdata: {}
@@ -81,10 +101,14 @@ services:
       # Required, no defaults: compose refuses to start if these aren't set in the shell or .env
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://firstfrost.app}
       COOKIE_SECURE: ${COOKIE_SECURE:?set COOKIE_SECURE=true for HTTPS}
-      TRUST_PROXY_HEADER: ${TRUST_PROXY_HEADER-}
+      # The load balancer overwrites X-Forwarded-For with the address it saw, so this is
+      # safe here. On the server, set cf-connecting-ip (the visitor, not the host Caddy).
+      TRUST_PROXY_HEADER: ${TRUST_PROXY_HEADER:-x-forwarded-for}
     secrets: [db_app_password]
-    networks: [edge, data]
-    ports: ['127.0.0.1:8081:8080']
+    # No `ports`: the replicas are reachable only on the private app network.
+    networks: [app, data]
+    deploy:
+      replicas: ${API_REPLICAS:-2}
     depends_on:
       migrate: { condition: service_completed_successfully }
     mem_limit: 256m
@@ -102,3 +126,31 @@ services:
       timeout: 3s
       retries: 3
     <<: *hardened
+
+  lb:
+    image: caddy:2.10-alpine
+    user: '65534:65534' # nobody: the image defaults to root
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks: [edge, app]
+    ports: ['127.0.0.1:8081:8080']
+    depends_on:
+      api: { condition: service_healthy }
+    mem_limit: 128m
+    pids_limit: 100
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/lb/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    # Caddy keeps state in /data and /config; with admin off and no certificates it
+    # writes nothing worth keeping, so tmpfs is enough on a read-only root.
+    tmpfs: [/tmp, '/data:uid=65534,gid=65534', '/config:uid=65534,gid=65534']
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    # The image's caddy binary carries the net_bind_service file capability, and the
+    # kernel refuses to run it ("operation not permitted") when that capability is
+    # outside the container's set. It's the only one added back; 8080 needs nothing.
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
