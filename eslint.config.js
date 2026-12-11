@@ -49,13 +49,18 @@ export default defineConfig(
 
   // Node services and scripts
   {
-    files: ['apps/api/**/*.ts', 'apps/worker/**/*.ts', 'packages/**/*.ts', '*.js'],
+    files: ['apps/api/**/*.ts', 'apps/worker/**/*.ts', 'packages/**/*.ts', 'tools/**/*.ts', '*.js'],
     languageOptions: { globals: globals.node },
   },
 
   // CLI entry points print to the terminal on purpose.
   {
-    files: ['apps/api/src/cli/**', 'apps/api/src/db/migrate.ts', 'apps/api/src/server.ts'],
+    files: [
+      'apps/api/src/cli/**',
+      'apps/api/src/db/migrate.ts',
+      'apps/api/src/server.ts',
+      'tools/autoscaler/src/main.ts',
+    ],
     rules: { 'no-console': 'off' },
   },
 
@@ -77,6 +82,12 @@ export default defineConfig(
     files: ['infra/mongo/**/*.js'],
     languageOptions: { globals: { ...globals.node, db: 'readonly', print: 'readonly' } },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+
+  // k6 scripts run in k6's own JavaScript runtime, which provides __ENV.
+  {
+    files: ['loadtest/**/*.js'],
+    languageOptions: { globals: { __ENV: 'readonly', __VU: 'readonly' } },
   },
 
   // Plain JS config files aren't part of any tsconfig.

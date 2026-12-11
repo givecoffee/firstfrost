@@ -13,6 +13,7 @@ import { pino } from 'pino'
 import { healthResponse } from '@firstfrost/core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.ts'
+import { idleCache, unusedForecast, unusedValkey } from './stand-ins.ts'
 import type { FrostQueue } from '../src/queue/frost-queue.ts'
 import { secret, type Config } from '../src/config.ts'
 import { createDb, type DB } from '../src/db/index.ts'
@@ -50,6 +51,7 @@ const config: Config = {
   mongo: { ...mongoBase, user: need('MONGO_USER'), password: need('MONGO_PASSWORD') },
   // Not used here: these tests get a stand-in queue (frost.test.ts uses the real one).
   rabbit: { host: '127.0.0.1', port: 1, vhost: '/', user: 'none', password: 'none' },
+  ...unusedValkey,
   appOrigin: 'http://localhost:5173',
   cookieSecure: false,
   trustProxyHeader: 'x-test-ip',
@@ -91,7 +93,15 @@ beforeAll(async () => {
     password: need('MIGRATE_DB_PASSWORD'),
   })
   mongo = createMongo(config.mongo)
-  app = createApp({ db, mongo, queue: idleQueue, config, logger: pino({ level: 'silent' }) })
+  app = createApp({
+    db,
+    mongo,
+    queue: idleQueue,
+    cache: idleCache,
+    forecast: unusedForecast,
+    config,
+    logger: pino({ level: 'silent' }),
+  })
 })
 
 beforeEach(async () => {
@@ -646,6 +656,7 @@ describe('health', () => {
       postgres: 'ok',
       mongo: 'ok',
       rabbitmq: 'ok',
+      valkey: 'ok',
     })
   })
 })

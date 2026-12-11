@@ -9,3 +9,4 @@ FirstFrost is built with Claude and reviewed by me. Each week's file has the exa
 | 04   | Containers & orchestration           | [week-04.md](ai-disclosure/week-04.md) |
 | 05   | Polyglot persistence                 | [week-05.md](ai-disclosure/week-05.md) |
 | 06   | Asynchronous frost checks            | [week-06.md](ai-disclosure/week-06.md) |
+| 07   | Caching and autoscaling              | [week-07.md](ai-disclosure/week-07.md) |

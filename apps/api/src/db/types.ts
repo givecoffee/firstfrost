@@ -40,6 +40,9 @@ export interface GardensTable {
   owner_id: string
   name: string
   kind: ColumnType<GardenKind, GardenKind | undefined, GardenKind>
+  /** numeric(3,1) and numeric(4,1): pg returns numeric as a string. Read with ::float8. */
+  lat: ColumnType<string | null, number | null | undefined, number | null>
+  lon: ColumnType<string | null, number | null | undefined, number | null>
   created_at: ColumnType<Date, never, never>
   updated_at: ColumnType<Date, never, never>
 }

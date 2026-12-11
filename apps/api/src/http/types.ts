@@ -1,7 +1,9 @@
 import type { PublicUser } from '@firstfrost/core'
 import type { Logger } from 'pino'
+import type { Cache } from '../cache/valkey.ts'
 import type { Config } from '../config.ts'
 import type { DB } from '../db/index.ts'
+import type { ForecastService } from '../forecast/service.ts'
 import type { Mongo } from '../journal/mongo.ts'
 import type { FrostQueue } from '../queue/frost-queue.ts'
 
@@ -11,6 +13,10 @@ export interface Deps {
   mongo: Pick<Mongo, 'db' | 'journals'>
   /** Frost-check jobs to RabbitMQ (ADR-012). Publish only. */
   queue: FrostQueue
+  /** Valkey (ADR-013). Only the forecast service reads and writes it; healthz pings it. */
+  cache: Cache
+  /** Nightly lows through the cache (ADR-013). */
+  forecast: ForecastService
   config: Config
   logger: Logger
 }

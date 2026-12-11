@@ -18,3 +18,8 @@ updates:
     directories: [/apps/api, /apps/web, /apps/worker]
     schedule:
       interval: weekly
+  # The service images pinned in compose.yaml (Postgres, MongoDB, RabbitMQ, Valkey, Squid).
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly

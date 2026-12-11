@@ -7,6 +7,7 @@ import { adminRoutes } from './admin/routes.ts'
 import { loadSession, requireAuth } from './auth/middleware.ts'
 import { authRoutes } from './auth/routes.ts'
 import { gardenRoutes } from './gardens/routes.ts'
+import { forecastRoutes } from './forecast/routes.ts'
 import { frostRoutes } from './frost/routes.ts'
 import { fail } from './http/errors.ts'
 import { journalRoutes } from './journal/routes.ts'
@@ -60,15 +61,16 @@ export function createApp(deps: Deps) {
       time: new Date().toISOString(),
     })
     // Postgres decides the status: without it the API can't even check a session.
-    // Mongo and RabbitMQ are reported but don't fail the check, so a journal or queue
-    // outage doesn't make Docker and the load balancer pull every replica: gardens keep
-    // working, and only journals or new frost checks answer an error (ADR-011, ADR-012).
+    // Mongo, RabbitMQ and Valkey are reported but don't fail the check, so a journal, queue
+    // or cache outage doesn't make Docker and the load balancer pull every replica: gardens
+    // keep working, journals or new frost checks answer an error, and forecasts skip the
+    // cache (ADR-011, ADR-012, ADR-013).
     const timeout = <T>(p: Promise<T>) =>
       Promise.race([
         p,
         new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 1_500).unref()),
       ])
-    const [pgOk, mongoOk, rabbitOk] = await Promise.all([
+    const [pgOk, mongoOk, rabbitOk, valkeyOk] = await Promise.all([
       timeout(sql`select 1`.execute(deps.db)).then(
         () => true,
         () => false,
@@ -78,11 +80,13 @@ export function createApp(deps: Deps) {
         () => false,
       ),
       deps.queue.ping(),
+      deps.cache.ping(),
     ])
     const checks = {
       postgres: pgOk ? 'ok' : 'unavailable',
       mongo: mongoOk ? 'ok' : 'unavailable',
       rabbitmq: rabbitOk ? 'ok' : 'unavailable',
+      valkey: valkeyOk ? 'ok' : 'unavailable',
     } as const
     return pgOk
       ? c.json({ ...body('ok'), checks })
@@ -135,6 +139,7 @@ export function createApp(deps: Deps) {
   api.route('/', journalRoutes(deps))
   // Before gardens for the same reason: /gardens/:id/frost-checks is the more specific path.
   api.route('/', frostRoutes(deps))
+  api.route('/', forecastRoutes(deps))
   api.route('/', gardenRoutes(deps))
 
   app.route('/api', api)

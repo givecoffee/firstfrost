@@ -12,6 +12,7 @@ import { pino } from 'pino'
 import { FrostCheckMessage } from '@firstfrost/core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.ts'
+import { idleCache, unusedForecast, unusedValkey } from './stand-ins.ts'
 import { secret, type Config } from '../src/config.ts'
 import { createDb, type DB } from '../src/db/index.ts'
 import { defaultMigrationsDir, migrate } from '../src/db/migrate.ts'
@@ -54,6 +55,7 @@ const config: Config = {
     password: need('MONGO_PASSWORD'),
   },
   rabbit: { ...rabbitBase, user: need('RABBITMQ_USER'), password: need('RABBITMQ_PASSWORD') },
+  ...unusedValkey,
   appOrigin: 'http://localhost:5173',
   cookieSecure: false,
   trustProxyHeader: 'x-test-ip',
@@ -82,7 +84,15 @@ beforeAll(async () => {
   db = createDb(config.db)
   mongo = createMongo(config.mongo)
   queue = createFrostQueue(config.rabbit, pino({ level: 'silent' }))
-  app = createApp({ db, mongo, queue, config, logger: pino({ level: 'silent' }) })
+  app = createApp({
+    db,
+    mongo,
+    queue,
+    cache: idleCache,
+    forecast: unusedForecast,
+    config,
+    logger: pino({ level: 'silent' }),
+  })
 
   reader = await amqp.connect({
     protocol: 'amqp',
@@ -259,7 +269,15 @@ describe('when RabbitMQ is unavailable', () => {
       ping: () => Promise.resolve(false),
       close: () => Promise.resolve(),
     }
-    const offline = createApp({ db, mongo, queue: down, config, logger: pino({ level: 'silent' }) })
+    const offline = createApp({
+      db,
+      mongo,
+      queue: down,
+      cache: idleCache,
+      forecast: unusedForecast,
+      config,
+      logger: pino({ level: 'silent' }),
+    })
     const { cookie } = await user()
     const id = await garden(cookie)
     const r = await call('POST', `/api/gardens/${id}/frost-checks`, {
@@ -282,7 +300,7 @@ describe('when RabbitMQ is unavailable', () => {
 
   it('reports the real broker as ok in the health check', async () => {
     const r = await call('GET', '/api/healthz')
-    expect(r.json.checks).toEqual({ postgres: 'ok', mongo: 'ok', rabbitmq: 'ok' })
+    expect(r.json.checks).toEqual({ postgres: 'ok', mongo: 'ok', rabbitmq: 'ok', valkey: 'ok' })
   })
 })
 

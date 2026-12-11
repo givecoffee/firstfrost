@@ -22,7 +22,9 @@
 		?X-Content-Type-Options "nosniff"
 		?X-Frame-Options "DENY"
 		?Referrer-Policy "no-referrer"
-		?Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		?Permissions-Policy "camera=(), microphone=(), geolocation=(self), payment=()"
+		# geolocation=(self): the garden page's "Use my location" (Week 07). Only this origin
+		# may ask, the browser still asks the person, and the page rounds it to 0.1°.
 		?Cross-Origin-Opener-Policy "same-origin"
 		?Strict-Transport-Security "max-age=15552000; includeSubDomains"
 	}

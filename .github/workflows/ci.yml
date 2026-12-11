@@ -39,7 +39,7 @@ jobs:
       - run: pnpm build
 
   integration:
-    name: Integration tests against real Postgres, MongoDB and RabbitMQ
+    name: Integration tests against real Postgres, MongoDB, RabbitMQ and Valkey
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -52,16 +52,16 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Same setup as the README: throwaway secrets, the dev Postgres, MongoDB and RabbitMQ
-      # with their least-privilege users, then the real migrations and tests. The API's tests
+      # Same setup as the README: throwaway secrets, the dev Postgres, MongoDB, RabbitMQ and
+      # Valkey with their least-privilege users, then the real migrations and tests. The API's tests
       # migrate the test database, so they run before the worker's.
       - run: sh scripts/init-secrets.sh
-      - run: docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres mongo rabbitmq
+      - run: docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres mongo rabbitmq valkey
       - run: pnpm --filter @firstfrost/api test
       - run: pnpm --filter @firstfrost/worker test
       - name: Service logs on failure
         if: failure()
-        run: docker compose -f compose.yaml -f compose.dev.yaml logs postgres mongo rabbitmq
+        run: docker compose -f compose.yaml -f compose.dev.yaml logs postgres mongo rabbitmq valkey
 
   audit:
     name: Dependency audit
@@ -91,14 +91,17 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   containers:
-    name: Build images, run the stack, container and load balancer QA
+    name: Build images, run the stack, container, load balancer, cache and autoscaling QA
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       FF_TAG: ci
       GIT_SHA: ${{ github.sha }}
       APP_ORIGIN: http://localhost:8081
       COOKIE_SECURE: 'true'
+      # The simulated forecast source: no third party in CI, the same half-second "slow
+      # source" every run, so cache hits and misses are easy to tell apart (ADR-013).
+      FORECAST_SOURCE: simulated
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,6 +122,22 @@ jobs:
       - run: sh scripts/lb-qa.sh
       - run: sh scripts/data-qa.sh
       - run: sh scripts/mq-qa.sh
+      - run: sh scripts/cache-qa.sh
+      # The autoscaler runs on the host (it drives docker compose), so this job needs Node.
+      # It has no dependencies, so there's nothing to install.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Load spike and autoscaling
+        run: |
+          sh scripts/scale-qa.sh | tee scale.txt
+          {
+            echo '### Autoscaling under a k6 spike'
+            echo '```'
+            cat scale.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          ! grep -q '^FAIL' scale.txt
       - name: Rolling update keeps serving
         run: |
           (for i in $(seq 1 150); do curl -s -o /dev/null -w '%{http_code}\n' --max-time 6 http://127.0.0.1:8081/api/healthz; sleep 0.1; done) > codes.txt &
