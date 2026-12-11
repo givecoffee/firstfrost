@@ -1,6 +1,6 @@
 # Week 05 QA script and video run sheet
 
-Target length 6:00–8:00, webcam and screen both visible. Before recording: Docker running, one terminal at the repo root, a database GUI or two CLI tabs (`psql` and `mongosh`), and the app open in Chrome or Firefox with DevTools on the **Network** tab. The timestamps match the brief's submission template.
+Target length 5:00–7:00 (the rubric's hard window), webcam and screen both visible. Before recording: Docker running, one terminal at the repo root, a database GUI or two CLI tabs (`psql` and `mongosh`), and the app open in Chrome or Firefox with DevTools on the **Network** tab. The timestamps match the brief's submission template.
 
 `sh scripts/data-qa.sh` runs every check below in one go and prints PASS or FAIL for each, plus what each database stored. Run it once before recording; on camera, do the individual steps so the viewer sees each result happen.
 
@@ -54,7 +54,7 @@ docker compose exec mongo sh -c 'mongosh -u ff_app -p "$(cat /run/secrets/mongo_
 | 15  | Index used                     | `db.journals.find({ ownerId: 'x' }).sort({ updatedAt: -1 }).explain().queryPlanner.winningPlan` | `IXSCAN` on `owner_recent`                                    |
 | 16  | Denormalized name kept current | Rename the garden, then `findOne` again                                                         | `garden.name` is the new name                                 |
 
-## 5:15 – 7:00 · QA and heuristics
+## 5:15 – 6:30 · QA checklist and takeaways
 
 | #   | Test                         | How                                                                      | Expect                                                                      |
 | --- | ---------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
@@ -65,4 +65,8 @@ docker compose exec mongo sh -c 'mongosh -u ff_app -p "$(cat /run/secrets/mongo_
 | 21  | Mongo down, gardens still up | `docker compose stop mongo`, reload Gardens, then healthz                | Gardens load; journal shows an error; healthz 200 with `mongo: unavailable` |
 | 22  | Whole suite                  | `sh scripts/data-qa.sh` (or with `BASE` and `COMPOSE` for the dev stack) | 36 PASS                                                                     |
 
-Heuristics to name while showing these: error prevention (the crop is a dropdown, the date a date picker), visibility of system status (entry count "3 of 500"), helpful errors in plain words, and consistency (the same field messages as Week 02's forms).
+For the terminal check, show the `pnpm dev:api` window: one JSON log line per request with its status and request id, and no driver warnings. Queries are parameterized (Kysely binds every value), so no user text appears inside SQL.
+
+Close with the heuristic for this domain: data that other data depends on, and that must never disagree with itself, goes in SQL; a history read as one unit whose shape varies by entry goes in a document.
+
+UI heuristics to name while showing these: error prevention (the crop is a dropdown, the date a date picker), visibility of system status (entry count "3 of 500"), helpful errors in plain words, and consistency (the same field messages as Week 02's forms).

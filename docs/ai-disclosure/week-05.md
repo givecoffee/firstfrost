@@ -36,6 +36,7 @@ Use the brief's audit questions:
 - Indexes: is every foreign key indexed? Does each index match a real query?
 - Injection: is every query parameterized? Try a value like ' OR '1'='1 and an object like {"$ne": null}.
 - NoSQL modelling: is embedding the right call for journal entries? What stops a document growing forever?
+- IDs: UUIDv7 from Postgres for rows, app-generated UUIDv7 for entries. Is any id guessable or reused across the two stores in a way that matters?
 
 For each finding: what the AI wrote, why it's a problem, what you changed (link the commit).
 If something was fine, say what you checked and how you confirmed it.
