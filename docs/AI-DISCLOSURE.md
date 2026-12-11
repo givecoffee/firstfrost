@@ -1,0 +1,8 @@
+# AI disclosure
+
+FirstFrost is built with Claude and reviewed by me. Each week's file has the exact prompts, what the AI produced, the flaws I found and how I fixed them, and Claude's own pre-check notes kept apart from my findings.
+
+| Week | Topic                                | Log                                    |
+| ---- | ------------------------------------ | -------------------------------------- |
+| 02   | Authentication & RBAC                | [week-02.md](ai-disclosure/week-02.md) |
+| 03   | Multi-subnet network & load balancer | [week-03.md](ai-disclosure/week-03.md) |

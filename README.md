@@ -25,17 +25,32 @@ The full stack and the reasoning behind each choice is in [ADR-007](docs/adr/000
 flowchart LR
   B[Browser<br/>React SPA] -->|HTTPS, httpOnly cookie| CF[Cloudflare edge]
   CF -->|Tunnel, outbound only| C[Caddy on host<br/>127.0.0.1]
-  C -->|127.0.0.1:8081| API[API container<br/>Hono, non-root, read-only]
-  subgraph data [Docker network: data, internal]
-    API -->|ff_app: rows only| PG[(Postgres 18)]
-    M[migrate job] -->|ff_migrator: owns schema| PG
+  C -->|127.0.0.1:8081| LB
+  subgraph edge [edge 172.31.10.0/24, public tier]
+    LB[lb: Caddy<br/>round-robin, retries]
   end
+  subgraph app [app 172.31.20.0/24, internal]
+    A1[api replica 1]
+    A2[api replica 2]
+  end
+  subgraph data [data 172.31.30.0/24, internal]
+    PG[(Postgres 18)]
+    M[migrate job]
+  end
+  LB -->|Docker DNS: api| A1
+  LB --> A2
+  A1 -->|ff_app: rows only| PG
+  A2 -->|ff_app: rows only| PG
+  M -->|ff_migrator: owns schema| PG
 ```
+
+`lb` sits on both `edge` and `app`; it's the only container on a public and a private network. The API replicas are on `app` and `data` only. Topology and trade-offs: [ADR-009](docs/adr/0009-network-segmentation-and-load-balancer.md).
 
 Security boundaries, outside in:
 
-- No container listens on a public interface. The API publishes only `127.0.0.1:8081` (Docker-published ports bypass UFW, so loopback binding is what keeps it private).
-- Postgres is on an `internal` network: no route to the internet and no published port.
+- No container listens on a public interface. Only the load balancer publishes a port, `127.0.0.1:8081` (Docker-published ports bypass UFW, so loopback binding is what keeps it private).
+- The API replicas publish nothing. They're reachable only through `lb`, and with their networks in isolated gateway mode not even the server itself can reach them by IP.
+- `app` and `data` are `internal` networks: no route to the internet. Postgres has no published port.
 - The API connects as `ff_app`, which can read and write rows but can't change the schema or read migration history.
 - Database passwords are Docker secrets mounted as files, never environment variables or committed files.
 - RBAC is enforced in API middleware (`requireAuth` → 401, `requireRole('admin')` → 403). The UI hiding the Admin link is cosmetic.
@@ -58,15 +73,17 @@ Writes must be `Content-Type: application/json` (415 otherwise), which together 
 
 ## Repository layout
 
-| Path             | What it is                                             |
-| ---------------- | ------------------------------------------------------ |
-| `apps/web`       | React client                                           |
-| `apps/api`       | Hono API, SQL migrations, integration tests            |
-| `apps/worker`    | Background jobs: forecast pulls and frost checks (W06) |
-| `packages/core`  | Pure domain rules and zod schemas. No I/O              |
-| `infra/postgres` | First-run role setup for the database                  |
-| `docs/adr`       | Architecture decision records                          |
-| `docs/QA.md`     | Manual QA steps and the Week 02 video script           |
+| Path             | What it is                                               |
+| ---------------- | -------------------------------------------------------- |
+| `apps/web`       | React client                                             |
+| `apps/api`       | Hono API, SQL migrations, integration tests              |
+| `apps/worker`    | Background jobs: forecast pulls and frost checks (W06)   |
+| `packages/core`  | Pure domain rules and zod schemas. No I/O                |
+| `infra/postgres` | First-run role setup for the database                    |
+| `infra/caddy`    | Load balancer config                                     |
+| `docs/adr`       | Architecture decision records                            |
+| `docs/qa`        | Manual QA steps and video run sheet, one file per week   |
+| `scripts`        | `init-secrets.sh`, and `lb-qa.sh` for the Week 03 checks |
 
 ## Run it locally
 
@@ -108,15 +125,17 @@ Open **http://localhost:5173**, not 127.0.0.1. The API checks the request Origin
 # The containers run in production mode, so they need production cookie settings.
 # Shell values override the dev .env that compose also reads.
 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true docker compose up -d --build
-curl http://127.0.0.1:8081/api/healthz
+curl -i http://127.0.0.1:8081/api/healthz   # X-Instance says which replica answered
+sh scripts/lb-qa.sh                          # Week 03 checks: distribution, failover, isolation
+API_REPLICAS=3 docker compose up -d          # scale; the load balancer finds the new replica itself
 docker compose down          # stop (add -v to also delete the database volume)
 ```
 
-On the server: `APP_ORIGIN=https://firstfrost.app`, `COOKIE_SECURE=true`, `TRUST_PROXY_HEADER=cf-connecting-ip`.
+On the server: `APP_ORIGIN=https://firstfrost.app`, `COOKIE_SECURE=true`, `TRUST_PROXY_HEADER=cf-connecting-ip`, and Docker 28 or newer for the isolated networks.
 
 ## QA checklist (Week 02)
 
-Steps for each item are in [docs/QA.md](docs/QA.md). Results column: fill in after the recorded run.
+Steps for each item are in [docs/qa/week-02.md](docs/qa/week-02.md). Results column: fill in after the recorded run.
 
 | Area    | Check                                      | Automated test | Manual result |
 | ------- | ------------------------------------------ | -------------- | ------------- |
@@ -133,6 +152,18 @@ Steps for each item are in [docs/QA.md](docs/QA.md). Results column: fill in aft
 | Browser | Network tab shows 200 / 401 / 403          | n/a            |               |
 | Browser | Console has no uncaught exceptions         | n/a            |               |
 | DB      | Passwords stored as Argon2id hashes        | ✅             |               |
+
+## QA checklist (Week 03)
+
+Steps and video timing are in [docs/qa/week-03.md](docs/qa/week-03.md). `sh scripts/lb-qa.sh` runs all four against a live stack.
+
+| Check                                                        | Script result (Claude's run, Dec 11) | Manual result |
+| ------------------------------------------------------------ | ------------------------------------ | ------------- |
+| 10+ requests alternate between replicas (round-robin)        | ✅ 6/6 across 2 replicas             |               |
+| Stop one replica: every request still 200, no 502            | ✅ 40/40                             |               |
+| Stopped replica rejoins after restart                        | ✅                                   |               |
+| Host can't reach a replica's port or IP directly             | ✅ refused on every address          |               |
+| Load balancer health 200, API through it 200, clean DevTools | ✅ (DevTools: yours to check)        |               |
 
 ## Conventions
 

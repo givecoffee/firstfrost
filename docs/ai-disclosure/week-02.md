@@ -48,7 +48,7 @@ Copied verbatim from the chat, typos included. Before these, the chat had the We
 - Postgres in Docker Compose on an internal network, least-privilege roles (`ff_migrator`, `ff_app`), Docker secrets as files
 - Plain SQL migrations with a small runner
 - Integration tests against a real Postgres, one per QA checklist item
-- ADR-005 (sessions), ADR-006 (Kysely), this file's structure, `docs/QA.md`, the README
+- ADR-005 (sessions), ADR-006 (Kysely), this file's structure, `docs/qa/week-02.md` (then `docs/QA.md`), the README
 
 ## Flaws, hallucinations and fixes I found
 
