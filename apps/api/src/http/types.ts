@@ -5,6 +5,7 @@ import type { Config } from '../config.ts'
 import type { DB } from '../db/index.ts'
 import type { ForecastService } from '../forecast/service.ts'
 import type { Mongo } from '../journal/mongo.ts'
+import type { Metrics } from './metrics.ts'
 import type { FrostQueue } from '../queue/frost-queue.ts'
 
 export interface Deps {
@@ -19,6 +20,8 @@ export interface Deps {
   forecast: ForecastService
   config: Config
   logger: Logger
+  /** Prometheus metrics (ADR-014). Tests may leave it out; the app then makes its own. */
+  metrics?: Metrics
 }
 
 export interface AppEnv {

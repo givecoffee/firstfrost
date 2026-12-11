@@ -171,6 +171,8 @@ pnpm autoscale --once --dry-run       # one check, no changes
 sh scripts/spike.sh                   # k6 traffic spike on one garden's forecast (40 users, 60 s)
 ```
 
+## Data model (Week 05)
+
 Gardens and plantings are relational, so they live in Postgres in third normal form. Each planting's journal is a history whose entries differ in shape, read as one unit, so it is one MongoDB document. Why, and what happens across the two: [ADR-011](docs/adr/0011-polyglot-persistence.md).
 
 ```mermaid
@@ -221,24 +223,67 @@ A journal in MongoDB (`journals`, one document per planting):
 
 A `$jsonSchema` validator rejects any other shape. Indexes: `{ ownerId: 1, updatedAt: -1 }` for the journal list and `{ gardenId: 1 }` for renames and cleanup.
 
+## Logs, metrics and alerts (Week 08)
+
+Every service logs one JSON object per line, every API replica exposes Prometheus metrics on a private port, and three alerts watch what a user would feel: errors, slow answers, and no API at all. Design and trade-offs: [ADR-014](docs/adr/0014-logs-metrics-and-alerts.md). What to do when an alert fires: [the runbook](docs/runbooks/api-alerts.md).
+
+```mermaid
+flowchart LR
+  subgraph app [app + data networks]
+    A1[api 1<br/>:9464 metrics]
+    A2[api 2…6<br/>:9464 metrics]
+  end
+  subgraph metrics [metrics 172.31.50.0/24, internal]
+    P[Prometheus<br/>finds replicas by DNS every 5 s]
+    AM[Alertmanager]
+  end
+  subgraph ops [ops 172.31.60.0/24]
+    G[Grafana<br/>dashboard from files]
+  end
+  A1 & A2 -->|scrape every 5 s| P
+  P -->|firing alerts| AM
+  G -->|PromQL| P
+  A1 & A2 -->|JSON lines on stdout| L[docker compose logs]
+```
+
+- **Structured logs.** One line per request with `requestId`, `instance`, `method`, `route`, `status_code` and `ms`, at `error` level for a 5xx. An unhandled error gets its own line with the error's type and stack. The worker logs in the same format. Passwords, cookies and tokens are redacted.
+- **RED metrics.** `http_requests_total` and the `http_request_duration_seconds` histogram, labelled by method, route template and status code, plus in-flight requests, forecast cache results and the Node runtime metrics. The `route` label is the template (`/api/gardens/:id`), never the real path, so a new garden never adds a new series.
+- **Private by design.** Metrics are served on port 9464, which isn't routed through the load balancer, so `/api/metrics` is a 404 from outside. Prometheus reaches the replicas on the `metrics` network; Grafana reaches only Prometheus.
+- **Alerts on symptoms.** Over 5% errors for a minute, a p95 over 500 ms for two minutes, or no replica answering for a minute. The error and latency alerts need some traffic first, so two failed requests at 3 a.m. don't page anyone. While the API is down, Alertmanager holds back the other two. `promtool` tests every rule in CI, including the cases that must stay quiet.
+- **Optional to run.** Prometheus, Alertmanager and Grafana start with `--profile observability`, on read-only roots, with their UIs on `127.0.0.1` only.
+
+```sh
+docker compose --profile observability up -d --wait   # the app plus Prometheus, Alertmanager and Grafana
+sh scripts/metrics.sh 1                                 # replica 1's metrics, from inside the container
+docker compose logs api --no-log-prefix | jq 'select(.status_code >= 500)'
+DIAG_ROUTES=true …                                      # fault routes for the demo: /api/diag/{fast,slow,error}
+sh scripts/obs-qa.sh                                    # the Week 08 checks against a running stack
+```
+
+Grafana is at `http://127.0.0.1:3000` (user `admin`, password in `secrets/grafana_admin_password`), Prometheus at `:9090` and Alertmanager at `:9093`.
+
 ## Repository layout
 
-| Path               | What it is                                             |
-| ------------------ | ------------------------------------------------------ |
-| `apps/web`         | React client                                           |
-| `apps/api`         | Hono API, SQL migrations, integration tests            |
-| `apps/worker`      | Background jobs: forecast pulls and frost checks (W06) |
-| `packages/core`    | Pure domain rules and zod schemas. No I/O              |
-| `infra/postgres`   | First-run role setup for the database                  |
-| `infra/mongo`      | First-run users and the journal role for MongoDB       |
-| `infra/caddy`      | Edge config: the web app and the load balancer         |
-| `infra/valkey`     | Cache config: memory cap, no persistence, ACL file     |
-| `infra/egress`     | The egress proxy's one-host allowlist                  |
-| `tools/autoscaler` | `pnpm autoscale`: the replica autoscaler (W07)         |
-| `loadtest`         | k6 load test for the forecast endpoint (W07)           |
-| `docs/adr`         | Architecture decision records                          |
-| `docs/qa`          | Manual QA steps and video run sheet, one file per week |
-| `scripts`          | `init-secrets.sh`, the QA scripts, `rolling-update.sh` |
+| Path                 | What it is                                                  |
+| -------------------- | ----------------------------------------------------------- |
+| `apps/web`           | React client                                                |
+| `apps/api`           | Hono API, SQL migrations, integration tests                 |
+| `apps/worker`        | Background jobs: forecast pulls and frost checks (W06)      |
+| `packages/core`      | Pure domain rules and zod schemas. No I/O                   |
+| `infra/postgres`     | First-run role setup for the database                       |
+| `infra/mongo`        | First-run users and the journal role for MongoDB            |
+| `infra/caddy`        | Edge config: the web app and the load balancer              |
+| `infra/valkey`       | Cache config: memory cap, no persistence, ACL file          |
+| `infra/egress`       | The egress proxy's one-host allowlist                       |
+| `infra/prometheus`   | Scrape config, alert rules and their tests (W08)            |
+| `infra/alertmanager` | Alert grouping and the inhibit rule (W08)                   |
+| `infra/grafana`      | Data source, dashboard provider and the API dashboard (W08) |
+| `tools/autoscaler`   | `pnpm autoscale`: the replica autoscaler (W07)              |
+| `loadtest`           | k6 load test for the forecast endpoint (W07)                |
+| `docs/adr`           | Architecture decision records                               |
+| `docs/qa`            | Manual QA steps and video run sheet, one file per week      |
+| `docs/runbooks`      | What to do when an alert fires (W08)                        |
+| `scripts`            | `init-secrets.sh`, the QA scripts, `rolling-update.sh`      |
 
 ## Run it locally
 
@@ -417,10 +462,30 @@ Steps and video timing are in [docs/qa/week-07.md](docs/qa/week-07.md). `sh scri
 | Source down: 503 with a plain message; no location: 409              | ✅ API test                                         |               |
 | The API can reach only the forecast host                             | ✅ proxy refused another host; `cache-qa.sh` 6a–6c  |               |
 | Baseline 2 replicas; a k6 spike scales out past 2                    | `scale-qa.sh` 0a, 1b (CI)                           |               |
-| Under 1% failed requests while replicas join                         | `scale-qa.sh` 1a (k6 threshold, CI)                 |               |
+| No failed requests while replicas join (0 of 187,961)                | `scale-qa.sh` 1a, 1c (CI)                           |               |
 | Capacity held through the window, then back to 2                     | `scale-qa.sh` 2a–2b (CI); unit tests for the window |               |
 | Real Open-Meteo forecast through the proxy                           | yours to check                                      |               |
 | DevTools: 200s with `X-Cache`, forecast card on the garden page      | yours to check                                      |               |
+
+## QA checklist (Week 08)
+
+Steps and video timing are in [docs/qa/week-08.md](docs/qa/week-08.md). `sh scripts/obs-qa.sh` runs the checks against a live stack with `DIAG_ROUTES=true`; CI runs it on every pull request.
+
+| Check                                                                | Automated (Claude's runs, Dec 11)                              | Manual result |
+| -------------------------------------------------------------------- | -------------------------------------------------------------- | ------------- |
+| Every log line is JSON with time, level, service and request id      | ✅ API test; `obs-qa.sh` 1a, 1f                                |               |
+| A 5xx logs at error level, with the error's type and stack           | ✅ API test; `obs-qa.sh` 1b–1e                                 |               |
+| The error body tells the user nothing internal                       | ✅ API test; `obs-qa.sh` 1c                                    |               |
+| Metrics on a private port; `/api/metrics` is 404 from outside        | ✅ API test; `obs-qa.sh` 2a–2b                                 |               |
+| Prometheus scrapes every replica                                     | `obs-qa.sh` 2c (CI)                                            |               |
+| The route label is a template, never an id                           | ✅ API test                                                    |               |
+| Request duration is a histogram with a bucket at 500 ms              | ✅ API test                                                    |               |
+| Error, latency and down alerts fire, and stay quiet when they should | ✅ `promtool test rules` (7 cases); `obs-qa.sh` 3a–4c (CI)     |               |
+| Alerts clear when traffic recovers                                   | ✅ real traffic in Claude's workspace; `obs-qa.sh` 3f, 4c (CI) |               |
+| Grafana: dashboard provisioned, login required                       | ✅ local run; `obs-qa.sh` 5a–5d                                |               |
+| Grafana can't reach the API; Prometheus can't reach Postgres         | ✅ local run; `obs-qa.sh` 6a–6c                                |               |
+| Dashboard panels move during the demo spike                          | yours to check                                                 |               |
+| DevTools: the failing request's `X-Request-Id` matches its log line  | yours to check                                                 |               |
 
 ## Conventions
 

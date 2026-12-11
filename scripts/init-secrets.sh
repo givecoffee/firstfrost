@@ -17,7 +17,7 @@ chmod 700 secrets
 for name in db_superuser_password db_migrator_password db_app_password \
   mongo_root_password mongo_migrator_password mongo_app_password \
   rabbitmq_admin_password rabbitmq_api_password rabbitmq_worker_password \
-  valkey_admin_password valkey_app_password; do
+  valkey_admin_password valkey_app_password grafana_admin_password; do
   if [ ! -s "secrets/$name" ]; then
     openssl rand -hex 24 > "secrets/$name"
     echo "created secrets/$name"

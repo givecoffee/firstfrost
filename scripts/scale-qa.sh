@@ -51,11 +51,11 @@ $COMPOSE logs --no-log-prefix --since "$spike_started" lb 2>/dev/null |
     | "\(.status) \(.request.uri | gsub("/[0-9a-f-]{36}"; "/:id"))"' | sort | uniq -c | sort -rn | head -n 10
 echo "API warnings and errors during the spike (count, message):"
 $COMPOSE logs --no-log-prefix --since "$spike_started" api 2>/dev/null |
-  jq -Rr 'fromjson? | select(.level >= 40) | "\(.msg) \(.err.message // "")"' | sort | uniq -c | sort -rn | head -n 10
+  jq -Rr 'fromjson? | select(.level == "warn" or .level == "error" or .level == "fatal") | "\(.msg) \(.err.message // "")"' | sort | uniq -c | sort -rn | head -n 10
 # A failed request during the spike is a bug, not noise: the spike is 40 users, and the
 # first run of this script found 572 answers of 500 from Postgres' connection limit.
 api_errors=$($COMPOSE logs --no-log-prefix --since "$spike_started" api 2>/dev/null |
-  jq -Rc 'fromjson? | select(.level >= 50)' | wc -l | tr -d ' ')
+  jq -Rc 'fromjson? | select(.level == "error" or .level == "fatal")' | wc -l | tr -d ' ')
 echo "Load balancer warnings and errors during the spike (count, message):"
 $COMPOSE logs --no-log-prefix --since "$spike_started" lb 2>/dev/null |
   jq -Rr 'fromjson? | select(.level == "warn" or .level == "error") | "\(.msg) \(.error // "" | .[0:120])"' | sort | uniq -c | sort -rn | head -n 10

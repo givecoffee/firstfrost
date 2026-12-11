@@ -19,7 +19,7 @@ const GARDEN_NOT_FOUND = 'Garden not found.'
 const NO_LOCATION = "Set the garden's location to see its forecast."
 const SOURCE_DOWN = 'The forecast is unavailable right now. Try again in a few minutes.'
 
-export function forecastRoutes({ db, forecast, logger }: Deps) {
+export function forecastRoutes({ db, forecast, logger, metrics }: Deps) {
   const app = new Hono<AppEnv>()
   app.use('/gardens/:id/forecast', requireAuth)
 
@@ -41,6 +41,7 @@ export function forecastRoutes({ db, forecast, logger }: Deps) {
 
     try {
       const r = await forecast.get({ lat: g.lat, lon: g.lon }, c.get('requestId'))
+      metrics?.forecastCache.labels(r.cache.toLowerCase()).inc()
       c.header('X-Cache', r.cache)
       c.header(
         'Server-Timing',

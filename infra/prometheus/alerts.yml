@@ -1,0 +1,53 @@
+# Alert rules (ADR-014). Each one is a symptom a gardener would notice: requests failing,
+# requests slow, or no API at all. Nothing here fires on CPU, memory or a single bad
+# replica; those are causes, and the dashboard and the autoscaler deal with them.
+#
+# Every rule has a `for` window, so a blip has to last before anyone is told, and the
+# ratio rules need a minimum of traffic, so two failed requests out of three at 3 a.m.
+# don't page anyone. Health checks are left out: they aren't users.
+#
+# Tested by infra/prometheus/alerts.test.yml (`promtool test rules`, in CI).
+groups:
+  - name: firstfrost-api
+    rules:
+      - alert: ApiHighErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{job="api", route!="/api/healthz", status_code=~"5.."}[1m]))
+            /
+            sum(rate(http_requests_total{job="api", route!="/api/healthz"}[1m]))
+          ) > 0.05
+          and
+          sum(rate(http_requests_total{job="api", route!="/api/healthz"}[1m])) > 0.2
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: 'More than 5% of API requests are failing'
+          description: '{{ $value | humanizePercentage }} of requests answered 5xx over the last minute, for at least a minute.'
+          runbook: docs/runbooks/api-alerts.md#apihigherrorrate
+
+      - alert: ApiSlowResponses
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="api", route!="/api/healthz"}[2m]))
+          ) > 0.5
+          and
+          sum(rate(http_requests_total{job="api", route!="/api/healthz"}[2m])) > 0.2
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: 'API responses are slow'
+          description: '95% of requests finish within {{ $value | humanizeDuration }}, over the 500 ms target, for at least two minutes.'
+          runbook: docs/runbooks/api-alerts.md#apislowresponses
+
+      - alert: ApiDown
+        expr: absent(up{job="api"} == 1)
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: 'No API replica is answering Prometheus'
+          description: 'Prometheus has found no healthy API replica for a minute. Gardeners get errors from the load balancer.'
+          runbook: docs/runbooks/api-alerts.md#apidown

@@ -4,39 +4,55 @@ import { requestId } from 'hono/request-id'
 import { secureHeaders } from 'hono/secure-headers'
 import { sql } from 'kysely'
 import { adminRoutes } from './admin/routes.ts'
+import { diagRoutes } from './diag/routes.ts'
 import { loadSession, requireAuth } from './auth/middleware.ts'
 import { authRoutes } from './auth/routes.ts'
 import { gardenRoutes } from './gardens/routes.ts'
 import { forecastRoutes } from './forecast/routes.ts'
 import { frostRoutes } from './frost/routes.ts'
 import { fail } from './http/errors.ts'
+import { createMetrics, recordRequests, routeLabel, type Metrics } from './http/metrics.ts'
 import { journalRoutes } from './journal/routes.ts'
 import type { AppEnv, Deps } from './http/types.ts'
 
 const VERSION = process.env.GIT_SHA ?? 'dev'
 
 export function createApp(deps: Deps) {
+  const metrics = deps.metrics ?? createMetrics()
+  deps = { ...deps, metrics }
   const { logger } = deps
   const app = new Hono<AppEnv>()
 
-  // Correlation id on every request and every log line, from the first request on.
+  // Outermost, so the count and the timing include everything below, errors and 404s too.
+  app.use('*', recordRequests(metrics))
+  // Correlation id on every request and every log line, from the first request on. A
+  // valid X-Request-Id from the caller is kept, so one id can follow a request across
+  // services; anything else is replaced with a new UUID.
   app.use('*', requestId({ headerName: 'X-Request-Id' }))
   // Which replica answered. Set before next() so even errors and 404s carry it.
   app.use('*', async (c, next) => {
     c.header('X-Instance', deps.config.instanceId)
     await next()
   })
+  // One line per request (ADR-014). 5xx at error level, so an alert's lines are easy to
+  // find; the error itself, with its stack, is the onError line with the same requestId.
   app.use('*', async (c, next) => {
     const started = performance.now()
     await next()
-    logger.info({
-      requestId: c.get('requestId'),
-      instance: deps.config.instanceId,
-      method: c.req.method,
-      path: c.req.path,
-      status: c.res.status,
-      ms: Math.round(performance.now() - started),
-    })
+    const status = c.res.status
+    logger[status >= 500 ? 'error' : 'info'](
+      {
+        requestId: c.get('requestId'),
+        instance: deps.config.instanceId,
+        method: c.req.method,
+        route: routeLabel(c),
+        path: c.req.path,
+        // Named like the metrics label, so one name finds a status in logs and in Prometheus.
+        status_code: status,
+        ms: Math.round(performance.now() - started),
+      },
+      'request',
+    )
   })
 
   app.use(
@@ -129,6 +145,9 @@ export function createApp(deps: Deps) {
     await next()
   })
 
+  // Before sessions: the fault routes need no account and touch no database.
+  if (deps.config.observability.diagRoutes) api.route('/diag', diagRoutes())
+
   api.use('*', loadSession(deps))
 
   api.route('/auth', authRoutes(deps))
@@ -146,10 +165,24 @@ export function createApp(deps: Deps) {
 
   app.notFound((c) => fail(c, 404, 'Not found.'))
   app.onError((err, c) => {
-    // Full error in the log, never in the response. The request id links the two.
-    logger.error({ requestId: c.get('requestId'), err }, 'unhandled error')
+    // Full error in the log, stack included, never in the response. The request id links
+    // the two, and this line to the request line above.
+    logger.error({ requestId: c.get('requestId'), route: routeLabel(c), err }, 'unhandled error')
     return fail(c, 500, 'Something went wrong.')
   })
 
+  return app
+}
+
+/**
+ * The metrics endpoint, served on its own port (server.ts). Prometheus text format.
+ */
+export function createMetricsApp(metrics: Metrics) {
+  const app = new Hono()
+  app.get('/metrics', async (c) => {
+    c.header('Content-Type', metrics.registry.contentType)
+    return c.body(await metrics.registry.metrics())
+  })
+  app.notFound((c) => c.text('Not found', 404))
   return app
 }

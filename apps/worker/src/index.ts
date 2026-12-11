@@ -9,13 +9,19 @@ import { writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import amqp from 'amqplib'
-import { pino } from 'pino'
+import { pino, stdTimeFunctions } from 'pino'
 import { loadWorkerConfig } from './config.ts'
 import { startConsumer } from './consumer.ts'
 import { createDb } from './db.ts'
 
 const config = loadWorkerConfig()
-const logger = pino({ level: config.WORKER_LOG_LEVEL, base: { service: 'worker' } })
+// Same format as the API's lines (apps/api/src/logger.ts, ADR-014): ISO time, level as a word.
+const logger = pino({
+  level: config.WORKER_LOG_LEVEL,
+  base: { service: 'worker' },
+  timestamp: stdTimeFunctions.isoTime,
+  formatters: { level: (label) => ({ level: label }) },
+})
 const db = createDb({
   host: config.DB_HOST,
   port: config.DB_PORT,

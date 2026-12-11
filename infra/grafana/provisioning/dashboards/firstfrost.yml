@@ -1,0 +1,11 @@
+# Loads every dashboard JSON in /etc/grafana/dashboards into a FirstFrost folder.
+# Edits made in the UI are refused (allowUiUpdates: false); change the file and restart.
+apiVersion: 1
+providers:
+  - name: firstfrost
+    folder: FirstFrost
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards

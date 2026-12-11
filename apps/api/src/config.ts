@@ -86,6 +86,18 @@ const ConfigSchema = z.object({
     .trim()
     .min(1, 'INSTANCE_ID must not be empty (unset it to use the hostname)'),
   logLevel: logLevel.default('info'),
+  /** Metrics and the demo fault routes (ADR-014). */
+  observability: z.object({
+    /** Prometheus scrapes /metrics here. Never published or proxied. */
+    metricsPort: z.coerce
+      .number({ error: 'METRICS_PORT must be a port number' })
+      .int()
+      .min(1, 'METRICS_PORT must be a port number')
+      .max(65535, 'METRICS_PORT must be a port number')
+      .default(9464),
+    /** /api/diag/fast, /slow and /error, for the alert demo. Off unless set to true. */
+    diagRoutes: z.boolean().default(false),
+  }),
 })
 
 export type Config = z.infer<typeof ConfigSchema>
@@ -132,11 +144,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxyHeader: (env.TRUST_PROXY_HEADER ?? '').toLowerCase(),
     instanceId: env.INSTANCE_ID ?? hostname(),
     logLevel: env.LOG_LEVEL,
+    observability: { metricsPort: env.METRICS_PORT, diagRoutes: env.DIAG_ROUTES === 'true' },
   })
   if (!result.success) {
     // Fail at startup with every missing setting listed, instead of running half-configured.
     const problems = result.error.issues.map((i) => `  - ${i.message}`).join('\n')
     throw new Error(`Invalid configuration:\n${problems}\nSee .env.example.`)
+  }
+  if (result.data.observability.metricsPort === result.data.port) {
+    throw new Error('METRICS_PORT must differ from PORT, or /metrics would be public')
   }
   if (result.data.nodeEnv === 'production' && !result.data.cookieSecure) {
     throw new Error('COOKIE_SECURE must be true in production')
