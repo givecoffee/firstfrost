@@ -99,7 +99,7 @@ erDiagram
 
 ## Consequences
 
-- One more service to run: `mongo` (MongoDB 8.3, pinned by digest) on the `data` network, no published port in production, 1 CPU and 512 MB with the WiredTiger cache capped at 256 MB (by default it sizes itself from the host's RAM, not the container's limit).
+- One more service to run: `mongo` (MongoDB 8.3, pinned by digest) on the `data` network, no published port in production, a read-only root filesystem, 1 CPU and 512 MB with the WiredTiger cache capped at 256 MB (by default it sizes itself from the host's RAM, not the container's limit).
 - Three more secret files (`mongo_root_password`, `mongo_migrator_password`, `mongo_app_password`) from `scripts/init-secrets.sh`.
 - The API image carries one more external package (`mongodb`), so the bundle stays small.
 - Cross-store cleanup is best effort, as described above.

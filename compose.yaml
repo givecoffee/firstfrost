@@ -108,6 +108,10 @@ services:
       - mongodata:/data/db
       - ./infra/mongo/init:/docker-entrypoint-initdb.d:ro
     networks: [data]
+    # Only the data volumes and /tmp (the init scripts' temp files and mongod's socket)
+    # are writable. /data/configdb is a volume declared by the image.
+    read_only: true
+    tmpfs: [/tmp]
     security_opt: ['no-new-privileges:true']
     deploy:
       resources:
@@ -116,11 +120,12 @@ services:
     restart: unless-stopped
     healthcheck:
       # The temporary server during first-time init listens on 127.0.0.1 only, so
-      # pinging the container's own network address avoids "healthy" mid-init.
+      # pinging the container's own hostname avoids "healthy" mid-init. (hostname -i
+      # would list one address per network, which mongosh can't parse.)
       test:
         [
           'CMD-SHELL',
-          'mongosh --quiet --host "$(hostname -i)" --eval "quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)"',
+          'mongosh --quiet --host "$(hostname)" --eval "quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)"',
         ]
       interval: 5s
       timeout: 5s
