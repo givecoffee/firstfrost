@@ -58,7 +58,9 @@ check "0a. fault routes are on (DIAG_ROUTES=true)" "$(code "$BASE/api/diag/fast"
 
 echo "1. Structured logs"
 code -H "X-Request-Id: obs-qa-$run" "$BASE/api/diag/fast" > /dev/null
-code -H "X-Request-Id: obs-qa-err-$run" -o "$tmp/err.json" "$BASE/api/diag/error" > "$tmp/err.code"
+# Not code(): it already names -o /dev/null, and curl writes one URL to the first -o only.
+curl -s -H "X-Request-Id: obs-qa-err-$run" -o "$tmp/err.json" -w '%{http_code}' \
+  "$BASE/api/diag/error" > "$tmp/err.code"
 sleep 2
 api_logs > "$tmp/api.log"
 line=$(jq -Rc --arg id "obs-qa-$run" 'fromjson? | select(.requestId == $id)' < "$tmp/api.log" | head -n 1)
@@ -82,7 +84,8 @@ notjson=$(grep -v '^[[:space:]]*$' "$tmp/api.log" | jq -R 'fromjson? // "x" | ty
 check "1f. every API log line since the start is JSON" "$notjson" 0
 
 echo "2. Metrics"
-$COMPOSE exec -T --index 1 api node -e \
+# By container id: after earlier QA scales the API, replica 1 may no longer exist.
+docker exec "$($COMPOSE ps -q --status running api | head -n 1)" node -e \
   "fetch('http://127.0.0.1:9464/metrics').then(r=>r.text()).then(t=>process.stdout.write(t))" > "$tmp/metrics.txt" 2>&1
 grep -E '^http_requests_total\{|^http_request_duration_seconds_bucket\{|^forecast_cache_results_total\{' "$tmp/metrics.txt" | head -n 3 |
   while IFS= read -r m; do note "$m"; done
