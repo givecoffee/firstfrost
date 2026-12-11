@@ -2,7 +2,9 @@
 
 ## How it was built
 
-Built within the architecture I set (see [Architecture I designed](../AI-DISCLOSURE.md#architecture-i-designed)). Claude (Anthropic, Opus model) did the implementation in Claude Code: it read the Week 08 brief from my AD371 project files, designed the logging, metrics and alerting, wrote the API changes, the Prometheus, Alertmanager and Grafana configuration, the alert rule tests, the QA script and the docs on branch `feat/51-logs-metrics-alerts`, ran the tests in its workspace, and opened the pull request. My own review is below.
+The design source for this stage is ADR-007 and the stack notes in my FirstFrost documents: pino JSON logs, prom-client metrics, Prometheus, Grafana and Alertmanager, and correlation IDs from the first request. The week's course requirement was logs, metrics and alerts. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/51-logs-metrics-alerts`, ran the tests in its workspace, and opened the pull request.
+
+Claude proposed these and I reviewed and kept them ([ADR-014](../adr/0014-logs-metrics-and-alerts.md)): the three symptom alerts and their thresholds, the separate metrics port, the monitoring networks and Compose profile, and the diagnostic routes. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild this stage from my documents, see the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#week-08). My own review is below.
 
 ## Prompts
 

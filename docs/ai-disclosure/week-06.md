@@ -2,7 +2,9 @@
 
 ## How it was built
 
-Built within the architecture I set (see [Architecture I designed](../AI-DISCLOSURE.md#architecture-i-designed)). Claude (Anthropic, Opus model) did the implementation in Claude Code: it read the Week 06 brief from my AD371 project files, designed the queue, wrote the API producer, the worker, the broker setup, the web panel, the tests, the QA script and the docs on branch `feat/47-frost-check-queue`, ran the tests and an end-to-end check against real Postgres and RabbitMQ in its workspace, and opened the pull request. My own review is below.
+The design source for this stage is ADR-007 in my FirstFrost documents: RabbitMQ and a worker with ACK, NACK and a dead-letter queue, so weather and frost checks run apart from user requests. The week's course requirement was asynchronous integration with REST and a message queue. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/47-frost-check-queue`, ran the tests and an end-to-end check against real Postgres and RabbitMQ in its workspace, and opened the pull request.
+
+Claude proposed these and I reviewed and kept them ([ADR-012](../adr/0012-queued-frost-checks.md)): a job table in Postgres, publisher confirms, a quorum queue, prefetch 1, a delayed retry queue, the idempotent claim, the crash-only worker, and the broker user permissions. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild this stage from my documents, see the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#week-06). My own review is below.
 
 ## Prompts
 

@@ -2,7 +2,9 @@
 
 ## How it was built
 
-Built within the architecture I set (see [Architecture I designed](../AI-DISCLOSURE.md#architecture-i-designed)). Claude (Anthropic, Opus model) did the implementation in Claude Code: it read the Week 07 brief from my AD371 project files, designed the cache, the egress proxy and the autoscaler, wrote the API, web, autoscaler, load test, QA scripts and docs on branch `feat/49-forecast-cache-autoscale`, ran the tests against real Postgres and Valkey in its workspace, and opened the pull request. My own review is below.
+The design source for this stage is my FirstFrost documents: ADR-007 (Valkey to cache weather lookups) and the rootzone project context (location kept coarse, never exact coordinates), with Open-Meteo as the forecast source. The week's course requirement was caching and autoscaling. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/49-forecast-cache-autoscale`, ran the tests against real Postgres and Valkey in its workspace, and opened the pull request.
+
+Claude proposed these and I reviewed and kept them ([ADR-013](../adr/0013-forecast-cache-and-autoscaling.md)): cache-aside with a 900-second TTL and jitter, rounding locations to 0.1°, single flight, failing open when Valkey is down, the Squid egress allowlist, and the Compose autoscaler (2 to 6 replicas, 50% CPU target). The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild this stage from my documents, see the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#week-07). My own review is below.
 
 ## Prompts
 

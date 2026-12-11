@@ -2,7 +2,9 @@
 
 ## How it was built
 
-Built within the architecture I set (see [Architecture I designed](../AI-DISCLOSURE.md#architecture-i-designed)). Claude (Anthropic, Opus model) did the implementation in Claude Code: it read the Week 05 brief from my AD371 project files, designed the schema, wrote the migration, the MongoDB setup, the API routes, the web pages, the tests and the docs on branch `feat/45-gardens-polyglot`, ran the tests and the data QA script against real Postgres and MongoDB in its workspace, and opened the pull request. My own review is below.
+The design source for the relational side is my FirstFrost backend brief (v3) and Design Decisions: Postgres as the source of truth, UUID keys, foreign keys with explicit delete rules, CHECK constraints, `updated_at` triggers and least-privilege access. The week's course requirement was polyglot persistence: a relational store and a NoSQL store, each used for what it does best. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/45-gardens-polyglot`, ran the tests and the data QA script against real Postgres and MongoDB in its workspace, and opened the pull request.
+
+Claude proposed these and I reviewed and kept them ([ADR-011](../adr/0011-polyglot-persistence.md)): MongoDB as the second store, the gardens, plantings and crops model, journals embedded per planting, UUIDv7 keys, and the size caps. The gardens and plantings model departs from my spaces, plants and logs model in the backend brief; the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#week-05) gives both. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). My own review is below.
 
 ## Prompts
 
