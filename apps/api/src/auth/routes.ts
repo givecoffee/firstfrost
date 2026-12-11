@@ -31,12 +31,19 @@ export function authRoutes(deps: Deps) {
       return undefined
     }
   }
+  // Broken or non-object JSON gets a plain message. Passing it on to the schema would
+  // echo the validation library's own wording back to the client.
+  const NOT_AN_OBJECT = 'Send a JSON object.'
+  const isObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v)
 
   app.post(
     '/register',
     rateLimit({ windowMs: 60 * MINUTE, max: 10, key: (c) => `register:${ip(c)}` }),
     async (c) => {
-      const parsed = RegisterSchema.safeParse(await readJson(c))
+      const body = await readJson(c)
+      if (!isObject(body)) return fail(c, 400, NOT_AN_OBJECT)
+      const parsed = RegisterSchema.safeParse(body)
       if (!parsed.success)
         return fail(c, 400, 'Check the highlighted fields.', fieldErrors(parsed.error))
       const { email, password } = parsed.data
@@ -77,7 +84,9 @@ export function authRoutes(deps: Deps) {
       },
     }),
     async (c) => {
-      const parsed = LoginSchema.safeParse(await readJson(c))
+      const body = await readJson(c)
+      if (!isObject(body)) return fail(c, 400, NOT_AN_OBJECT)
+      const parsed = LoginSchema.safeParse(body)
       if (!parsed.success)
         return fail(c, 400, 'Check the highlighted fields.', fieldErrors(parsed.error))
       const { email, password } = parsed.data
