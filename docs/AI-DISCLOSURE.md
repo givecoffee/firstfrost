@@ -8,3 +8,4 @@ FirstFrost is built with Claude and reviewed by me. Each week's file has the exa
 | 03   | Multi-subnet network & load balancer | [week-03.md](ai-disclosure/week-03.md) |
 | 04   | Containers & orchestration           | [week-04.md](ai-disclosure/week-04.md) |
 | 05   | Polyglot persistence                 | [week-05.md](ai-disclosure/week-05.md) |
+| 06   | Asynchronous frost checks            | [week-06.md](ai-disclosure/week-06.md) |

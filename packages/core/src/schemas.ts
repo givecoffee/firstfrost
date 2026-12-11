@@ -11,9 +11,13 @@ export const healthResponse = z.object({
   instance: z.string(),
   /** UTC instant, ISO 8601. Time zones are a display concern. */
   time: z.iso.datetime(),
-  /** Each backing store on its own. Only postgres decides `status` (ADR-011). */
+  /** Each backing service on its own. Only postgres decides `status` (ADR-011, ADR-012). */
   checks: z
-    .object({ postgres: z.enum(['ok', 'unavailable']), mongo: z.enum(['ok', 'unavailable']) })
+    .object({
+      postgres: z.enum(['ok', 'unavailable']),
+      mongo: z.enum(['ok', 'unavailable']),
+      rabbitmq: z.enum(['ok', 'unavailable']),
+    })
     .optional(),
 })
 export type HealthResponse = z.infer<typeof healthResponse>

@@ -13,6 +13,7 @@ import { pino } from 'pino'
 import { healthResponse } from '@firstfrost/core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.ts'
+import type { FrostQueue } from '../src/queue/frost-queue.ts'
 import { secret, type Config } from '../src/config.ts'
 import { createDb, type DB } from '../src/db/index.ts'
 import { defaultMigrationsDir, migrate } from '../src/db/migrate.ts'
@@ -47,6 +48,8 @@ const config: Config = {
   host: '127.0.0.1',
   db: { ...dbBase, user: need('DB_USER'), password: need('DB_PASSWORD') },
   mongo: { ...mongoBase, user: need('MONGO_USER'), password: need('MONGO_PASSWORD') },
+  // Not used here: these tests get a stand-in queue (frost.test.ts uses the real one).
+  rabbit: { host: '127.0.0.1', port: 1, vhost: '/', user: 'none', password: 'none' },
   appOrigin: 'http://localhost:5173',
   cookieSecure: false,
   trustProxyHeader: 'x-test-ip',
@@ -58,6 +61,11 @@ let db: DB // ff_app, like the API
 let ownerDb: DB // ff_migrator, owns the tables
 let mongo: Mongo // ff_app: find/insert/update/remove on journals only
 let app: ReturnType<typeof createApp>
+const idleQueue: FrostQueue = {
+  publish: () => Promise.resolve(),
+  ping: () => Promise.resolve(true),
+  close: () => Promise.resolve(),
+}
 
 beforeAll(async () => {
   const migrator = new pg.Client({
@@ -83,7 +91,7 @@ beforeAll(async () => {
     password: need('MIGRATE_DB_PASSWORD'),
   })
   mongo = createMongo(config.mongo)
-  app = createApp({ db, mongo, config, logger: pino({ level: 'silent' }) })
+  app = createApp({ db, mongo, queue: idleQueue, config, logger: pino({ level: 'silent' }) })
 })
 
 beforeEach(async () => {
@@ -634,6 +642,10 @@ describe('health', () => {
   it('reports each store separately', async () => {
     const r = await call('GET', '/api/healthz')
     expect(r.status).toBe(200)
-    expect(healthResponse.parse(r.json).checks).toEqual({ postgres: 'ok', mongo: 'ok' })
+    expect(healthResponse.parse(r.json).checks).toEqual({
+      postgres: 'ok',
+      mongo: 'ok',
+      rabbitmq: 'ok',
+    })
   })
 })

@@ -1,0 +1,125 @@
+{
+  "vhosts": [
+    {
+      "name": "firstfrost_test"
+    }
+  ],
+  "permissions": [
+    {
+      "user": "ff_admin",
+      "vhost": "firstfrost_test",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    },
+    {
+      "user": "ff_api",
+      "vhost": "firstfrost_test",
+      "configure": "^$",
+      "write": "^frost\\.jobs$",
+      "read": "^$"
+    },
+    {
+      "user": "ff_worker",
+      "vhost": "firstfrost_test",
+      "configure": "^$",
+      "write": "^frost\\.retry$",
+      "read": "^frost\\.checks$"
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "frost.jobs",
+      "vhost": "firstfrost_test",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "frost.retry",
+      "vhost": "firstfrost_test",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "frost.dlx",
+      "vhost": "firstfrost_test",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "frost.checks",
+      "vhost": "firstfrost_test",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 3,
+        "x-dead-letter-exchange": "frost.dlx",
+        "x-max-length": 10000,
+        "x-overflow": "reject-publish",
+        "x-dead-letter-strategy": "at-least-once"
+      }
+    },
+    {
+      "name": "frost.checks.retry",
+      "vhost": "firstfrost_test",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-message-ttl": 300,
+        "x-dead-letter-exchange": "frost.jobs",
+        "x-dead-letter-routing-key": "frost.check",
+        "x-dead-letter-strategy": "at-least-once",
+        "x-max-length": 10000,
+        "x-overflow": "reject-publish"
+      }
+    },
+    {
+      "name": "frost.checks.dead",
+      "vhost": "firstfrost_test",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "source": "frost.jobs",
+      "vhost": "firstfrost_test",
+      "destination": "frost.checks",
+      "destination_type": "queue",
+      "routing_key": "frost.check",
+      "arguments": {}
+    },
+    {
+      "source": "frost.retry",
+      "vhost": "firstfrost_test",
+      "destination": "frost.checks.retry",
+      "destination_type": "queue",
+      "routing_key": "frost.check",
+      "arguments": {}
+    },
+    {
+      "source": "frost.dlx",
+      "vhost": "firstfrost_test",
+      "destination": "frost.checks.dead",
+      "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    }
+  ]
+}

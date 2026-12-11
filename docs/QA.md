@@ -8,3 +8,4 @@ One file per week: the manual checks, how to run them, and the video timing.
 | 03   | Multi-subnet network & load balancer | [week-03.md](qa/week-03.md) |
 | 04   | Containers & orchestration           | [week-04.md](qa/week-04.md) |
 | 05   | Polyglot persistence                 | [week-05.md](qa/week-05.md) |
+| 06   | Asynchronous frost checks            | [week-06.md](qa/week-06.md) |

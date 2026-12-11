@@ -17,11 +17,11 @@ healthy_count() { n=0; for id in $($COMPOSE ps -q api); do
     [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ] && n=$((n + 1)); done; echo $n; }
 
 # 1. Images: tagged, lean, non-root, and the API image has no shell or package manager.
-images=$(docker image ls --format '{{.Repository}}:{{.Tag}}  {{.Size}}' | grep -E "^firstfrost-(api|web):$TAG ")
+images=$(docker image ls --format '{{.Repository}}:{{.Tag}}  {{.Size}}' | grep -E "^firstfrost-(api|web|worker):$TAG ")
 printf '%s\n' "$images" | sed 's/^/  /'
-[ "$(printf '%s\n' "$images" | grep -c .)" -eq 2 ] && pass "1a. both images built and tagged $TAG" \
-  || fail "1a. expected firstfrost-api:$TAG and firstfrost-web:$TAG (run docker compose build)"
-for img in firstfrost-api firstfrost-web; do
+[ "$(printf '%s\n' "$images" | grep -c .)" -eq 3 ] && pass "1a. all three images built and tagged $TAG" \
+  || fail "1a. expected firstfrost-api, -web and -worker:$TAG (run docker compose build)"
+for img in firstfrost-api firstfrost-web firstfrost-worker; do
   user=$(docker image inspect -f '{{.Config.User}}' "$img:$TAG" 2>/dev/null)
   case "$user" in ''|root|0|0:*) fail "1b. $img:$TAG runs as '${user:-root}'" ;;
     *) pass "1b. $img:$TAG runs as $user, not root" ;; esac
@@ -29,13 +29,15 @@ done
 size=$(docker image inspect -f '{{.Size}}' "firstfrost-api:$TAG" 2>/dev/null || echo 0)
 [ "$size" -gt 0 ] && [ "$size" -lt 260000000 ] && pass "1c. API image is $((size / 1000000)) MB (node:26-alpine alone is 252 MB)" \
   || fail "1c. API image size $((size / 1000000)) MB"
-api_id=$($COMPOSE ps -q api | head -n 1)
-if docker exec "$api_id" sh -c true > /dev/null 2>&1; then fail "1d. the API container has a shell"
-else pass "1d. the API container has no shell to exec into"; fi
-if docker exec "$api_id" npm -v > /dev/null 2>&1; then fail "1d. the API container has npm"
-else pass "1d. the API container has no npm"; fi
-echo "Processes (UID 1000 is node, 65534 is nobody):"
-for svc in api lb; do
+for svc in api worker; do
+  id=$($COMPOSE ps -q $svc | head -n 1)
+  if docker exec "$id" sh -c true > /dev/null 2>&1; then fail "1d. the $svc container has a shell"
+  else pass "1d. the $svc container has no shell to exec into"; fi
+  if docker exec "$id" npm -v > /dev/null 2>&1; then fail "1d. the $svc container has npm"
+  else pass "1d. the $svc container has no npm"; fi
+done
+echo "Processes (UID 1000 is node, 65534 is nobody, 100 is rabbitmq):"
+for svc in api worker lb rabbitmq; do
   id=$($COMPOSE ps -q $svc | head -n 1)
   docker top "$id" -o uid,pid,comm | sed "s/^/  $svc  /"
   uid=$(docker top "$id" -o uid,pid | awk 'NR == 2 { print $1 }')

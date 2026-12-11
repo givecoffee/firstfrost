@@ -1,6 +1,7 @@
 import type {
   Crop,
   EntryInputT,
+  FrostCheck,
   Garden,
   GardenKind,
   GardenSummary,
@@ -88,4 +89,11 @@ export const api = {
     request<{ entry: JournalEntry }>('POST', `/plantings/${plantingId}/journal/entries`, entry),
   deleteEntry: (plantingId: string, entryId: string) =>
     request<undefined>('DELETE', `/plantings/${plantingId}/journal/entries/${entryId}`),
+
+  // Frost checks (queued jobs, RabbitMQ): the POST answers 202 and the page polls.
+  startFrostCheck: (gardenId: string, lowC: number) =>
+    request<{ check: FrostCheck }>('POST', `/gardens/${gardenId}/frost-checks`, { lowC }),
+  frostChecks: (gardenId: string) =>
+    request<{ checks: FrostCheck[] }>('GET', `/gardens/${gardenId}/frost-checks`),
+  frostCheck: (id: string) => request<{ check: FrostCheck }>('GET', `/frost-checks/${id}`),
 }

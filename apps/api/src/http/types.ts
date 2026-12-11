@@ -3,11 +3,14 @@ import type { Logger } from 'pino'
 import type { Config } from '../config.ts'
 import type { DB } from '../db/index.ts'
 import type { Mongo } from '../journal/mongo.ts'
+import type { FrostQueue } from '../queue/frost-queue.ts'
 
 export interface Deps {
   db: DB
   /** Planting journals (ADR-011). */
   mongo: Pick<Mongo, 'db' | 'journals'>
+  /** Frost-check jobs to RabbitMQ (ADR-012). Publish only. */
+  queue: FrostQueue
   config: Config
   logger: Logger
 }

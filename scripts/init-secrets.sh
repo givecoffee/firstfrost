@@ -15,7 +15,8 @@ mkdir -p secrets
 chmod 700 secrets
 
 for name in db_superuser_password db_migrator_password db_app_password \
-  mongo_root_password mongo_migrator_password mongo_app_password; do
+  mongo_root_password mongo_migrator_password mongo_app_password \
+  rabbitmq_admin_password rabbitmq_api_password rabbitmq_worker_password; do
   if [ ! -s "secrets/$name" ]; then
     openssl rand -hex 24 > "secrets/$name"
     echo "created secrets/$name"
@@ -23,6 +24,43 @@ for name in db_superuser_password db_migrator_password db_app_password \
   # Also fixes files made by earlier versions of this script.
   chmod 644 "secrets/$name"
 done
+
+# RabbitMQ users (ADR-012). The broker loads users from a definitions file at boot, and that
+# file holds password hashes, not passwords: RabbitMQ's salted SHA-256 format, base64 of a
+# 4-byte salt followed by sha256(salt + password). Made once; delete it to rebuild it after
+# changing one of the three passwords above, then restart rabbitmq.
+rabbit_hash() {
+  salt=$(mktemp secrets/.salt.XXXXXX)
+  openssl rand 4 > "$salt"
+  { cat "$salt"; tr -d '\n' < "secrets/$1"; } | openssl dgst -sha256 -binary > "$salt.h"
+  cat "$salt" "$salt.h" | openssl base64 -A
+  rm -f "$salt" "$salt.h"
+}
+if [ ! -s secrets/rabbitmq_users.json ]; then
+  # ff_api may only publish to frost.jobs; ff_worker may only consume frost.checks and send a
+  # failed job to frost.retry; neither can log in to the management UI or declare anything.
+  # ff_admin is for the management UI and the QA script.
+  cat > secrets/rabbitmq_users.json <<JSON
+{
+  "vhosts": [{ "name": "/" }],
+  "users": [
+    { "name": "ff_admin", "password_hash": "$(rabbit_hash rabbitmq_admin_password)",
+      "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": ["administrator"] },
+    { "name": "ff_api", "password_hash": "$(rabbit_hash rabbitmq_api_password)",
+      "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": [] },
+    { "name": "ff_worker", "password_hash": "$(rabbit_hash rabbitmq_worker_password)",
+      "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": [] }
+  ],
+  "permissions": [
+    { "user": "ff_admin", "vhost": "/", "configure": ".*", "write": ".*", "read": ".*" },
+    { "user": "ff_api", "vhost": "/", "configure": "^\$", "write": "^frost\\\\.jobs\$", "read": "^\$" },
+    { "user": "ff_worker", "vhost": "/", "configure": "^\$", "write": "^frost\\\\.retry\$", "read": "^frost\\\\.checks\$" }
+  ]
+}
+JSON
+  echo "created secrets/rabbitmq_users.json"
+fi
+chmod 644 secrets/rabbitmq_users.json
 
 if [ ! -f .env ]; then
   cp .env.example .env
