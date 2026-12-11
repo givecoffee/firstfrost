@@ -39,7 +39,7 @@ jobs:
       - run: pnpm build
 
   integration:
-    name: Integration tests against real Postgres
+    name: Integration tests against real Postgres and MongoDB
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -52,14 +52,14 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Same setup as the README: throwaway secrets, the dev Postgres with its
-      # least-privilege roles, then the real migrations and tests.
+      # Same setup as the README: throwaway secrets, the dev Postgres and MongoDB with
+      # their least-privilege users, then the real migrations and tests.
       - run: sh scripts/init-secrets.sh
-      - run: docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres
+      - run: docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres mongo
       - run: pnpm --filter @firstfrost/api test
-      - name: Postgres logs on failure
+      - name: Database logs on failure
         if: failure()
-        run: docker compose -f compose.yaml -f compose.dev.yaml logs postgres
+        run: docker compose -f compose.yaml -f compose.dev.yaml logs postgres mongo
 
   audit:
     name: Dependency audit
@@ -115,6 +115,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - run: sh scripts/container-qa.sh
       - run: sh scripts/lb-qa.sh
+      - run: sh scripts/data-qa.sh
       - name: Rolling update keeps serving
         run: |
           (for i in $(seq 1 150); do curl -s -o /dev/null -w '%{http_code}\n' --max-time 6 http://127.0.0.1:8081/api/healthz; sleep 0.1; done) > codes.txt &

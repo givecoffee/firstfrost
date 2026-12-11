@@ -4,7 +4,7 @@
 
 A local-first garden tracker for indoor and outdoor growing, from soil beds to hydroponic systems. It works offline, syncs across devices, and warns you before frost reaches the plants that can't take it.
 
-> Status: v0.1 foundation, accounts with role-based access (AD371 Week 02), three network tiers behind a load balancer (Week 03), and production container images (Week 04). Progress is tracked in [milestones](https://github.com/givecoffee/firstfrost/milestones).
+> Status: v0.1 foundation, accounts with role-based access (AD371 Week 02), three network tiers behind a load balancer (Week 03), production container images (Week 04), and gardens, plantings and planting journals across Postgres and MongoDB (Week 05). Progress is tracked in [milestones](https://github.com/givecoffee/firstfrost/milestones).
 
 ## Stack
 
@@ -14,6 +14,7 @@ A local-first garden tracker for indoor and outdoor growing, from soil beds to h
 | API     | Hono on Node 26                                 | Small, typed, standard `Request`/`Response`; runs TypeScript directly                                                    |
 | Auth    | Own server-side sessions, Argon2id              | Revocable instantly, every line auditable ([ADR-005](docs/adr/0005-own-server-side-sessions.md))                         |
 | Data    | PostgreSQL 18 + Kysely, plain SQL migrations    | Parameterized queries, readable SQL ([ADR-006](docs/adr/0006-kysely-and-plain-sql-migrations.md))                        |
+| Journal | MongoDB 8.3                                     | Per-planting history with a different shape per entry ([ADR-011](docs/adr/0011-polyglot-persistence.md))                 |
 | Shared  | `packages/core`: domain rules and zod schemas   | The form, the API and the worker use the same rules                                                                      |
 | Runtime | Docker Compose behind Cloudflare Tunnel + Caddy | No inbound web ports on the server; Compose over Kubernetes in [ADR-010](docs/adr/0010-production-images-and-compose.md) |
 
@@ -35,13 +36,17 @@ flowchart LR
   end
   subgraph data [data 172.31.30.0/24, internal]
     PG[(Postgres 18)]
+    MG[(MongoDB 8.3)]
     M[migrate job]
   end
   LB -->|Docker DNS: api| A1
   LB --> A2
   A1 -->|ff_app: rows only| PG
   A2 -->|ff_app: rows only| PG
+  A1 -->|ff_app: journals only| MG
+  A2 --> MG
   M -->|ff_migrator: owns schema| PG
+  M -->|ff_migrator: validator, indexes| MG
 ```
 
 `lb` sits on both `edge` and `app`; it's the only container on a public and a private network. The API replicas are on `app` and `data` only. Topology and trade-offs: [ADR-009](docs/adr/0009-network-segmentation-and-load-balancer.md).
@@ -50,8 +55,8 @@ Security boundaries, outside in:
 
 - No container listens on a public interface. Only the load balancer publishes a port, `127.0.0.1:8081` (Docker-published ports bypass UFW, so loopback binding is what keeps it private).
 - The API replicas publish nothing. They're reachable only through `lb`, and with their networks in isolated gateway mode not even the server itself can reach them by IP.
-- `app` and `data` are `internal` networks: no route to the internet. Postgres has no published port.
-- The API connects as `ff_app`, which can read and write rows but can't change the schema or read migration history.
+- `app` and `data` are `internal` networks: no route to the internet. Postgres and MongoDB have no published port.
+- The API connects as `ff_app`, which can read and write rows but can't change the schema or read migration history. In MongoDB its role allows only find, insert, update and remove on `journals`; it can't drop or reindex the collection.
 - Database passwords are Docker secrets mounted as files, never environment variables or committed files.
 - RBAC is enforced in API middleware (`requireAuth` → 401, `requireRole('admin')` → 403). The UI hiding the Admin link is cosmetic.
 - Every request gets an `X-Request-Id`, which appears on its JSON log line, so an error a user reports can be matched to the server log.
@@ -67,24 +72,92 @@ Two images, both built from the repo root, both non-root, both with their own he
 
 - **Base images** are pinned by digest (`node:26-alpine@sha256:…`, `caddy:2.10-alpine@sha256:…`); Dependabot proposes new digests.
 - **Build stages** copy the package files and install before copying the source, so a code change doesn't reinstall dependencies. `.dockerignore` keeps secrets, `.env` and every `node_modules` out of the build (288 MB down to 0.5 MB).
-- **Limits** on every service (`deploy.resources`): each API replica 0.5 CPU and 256 MB, Postgres 1 CPU and 512 MB, the edge 0.5 CPU and 128 MB.
+- **Limits** on every service (`deploy.resources`): each API replica 0.5 CPU and 256 MB, Postgres 1 CPU and 512 MB, MongoDB 1 CPU and 512 MB (with its cache capped at 256 MB), the edge 0.5 CPU and 128 MB.
 - **Self-healing:** `restart: unless-stopped` brings back a replica whose process crashes. `docker kill` counts as a deliberate stop in Docker, so that one comes back on the next `docker compose up`; the load balancer routes around it meanwhile.
 - **Updates** go through `scripts/rolling-update.sh`: new replicas start and must be healthy before the old ones are stopped, and a build that never gets healthy is removed.
 
 ## API
 
-| Method | Path                 | Access | Notes                                             |
-| ------ | -------------------- | ------ | ------------------------------------------------- |
-| GET    | `/api/healthz`       | public | Database reachability; 503 when it's down         |
-| GET    | `/api/auth/session`  | public | `{ user }` or `{ user: null }`                    |
-| POST   | `/api/auth/register` | public | Always creates role `user`. Rate-limited          |
-| POST   | `/api/auth/login`    | public | Generic 401 for any bad credentials. Rate-limited |
-| POST   | `/api/auth/logout`   | user   | Deletes the session server-side                   |
-| GET    | `/api/me`            | user   | 401 when logged out                               |
-| GET    | `/api/admin/users`   | admin  | 403 for users. Never returns hashes               |
-| GET    | `/api/admin/stats`   | admin  | Account and session counts                        |
+| Method | Path                                          | Access | Notes                                                                |
+| ------ | --------------------------------------------- | ------ | -------------------------------------------------------------------- |
+| GET    | `/api/healthz`                                | public | `checks.postgres` and `checks.mongo`; 503 only when Postgres is down |
+| GET    | `/api/auth/session`                           | public | `{ user }` or `{ user: null }`                                       |
+| POST   | `/api/auth/register`                          | public | Always creates role `user`. Rate-limited                             |
+| POST   | `/api/auth/login`                             | public | Generic 401 for any bad credentials. Rate-limited                    |
+| POST   | `/api/auth/logout`                            | user   | Deletes the session server-side                                      |
+| GET    | `/api/me`                                     | user   | 401 when logged out                                                  |
+| GET    | `/api/admin/users`                            | admin  | 403 for users. Never returns hashes                                  |
+| GET    | `/api/admin/stats`                            | admin  | Account and session counts                                           |
+| GET    | `/api/crops`                                  | user   | Reference list: frost tolerance and minimum temperature              |
+| GET    | `/api/gardens`                                | user   | Your gardens, with planting counts                                   |
+| POST   | `/api/gardens`                                | user   | Creates a garden and any first plantings in one transaction          |
+| GET    | `/api/gardens/:id`                            | user   | The garden with its plantings and crops (one join)                   |
+| PATCH  | `/api/gardens/:id`                            | user   | Rename (journals pick up the new name) or change kind                |
+| DELETE | `/api/gardens/:id`                            | user   | Cascades to plantings in Postgres, then removes their journals       |
+| POST   | `/api/gardens/:id/plantings`                  | user   | 400 with a field message for an unknown crop                         |
+| PATCH  | `/api/plantings/:id`                          | user   | Partial update; fields you leave out stay as they are                |
+| DELETE | `/api/plantings/:id`                          | user   | Also removes its journal                                             |
+| GET    | `/api/journals`                               | user   | Your journals, newest first, without their entries                   |
+| POST   | `/api/plantings/:id/journal`                  | user   | Starts the MongoDB journal; 409 if it exists                         |
+| GET    | `/api/plantings/:id/journal`                  | user   | The whole journal in one read                                        |
+| DELETE | `/api/plantings/:id/journal`                  | user   | Removes the journal, keeps the planting                              |
+| POST   | `/api/plantings/:id/journal/entries`          | user   | water, feed, observe, harvest or frost; 409 at 500 entries           |
+| PATCH  | `/api/plantings/:id/journal/entries/:entryId` | user   | Edits an entry's note                                                |
+| DELETE | `/api/plantings/:id/journal/entries/:entryId` | user   |                                                                      |
 
-Writes must be `Content-Type: application/json` (415 otherwise), which together with the Origin check and `SameSite=Lax` cookie is the CSRF defense.
+Writes must be `Content-Type: application/json` (415 otherwise), except a `DELETE` with no body. Together with the Origin check and the `SameSite=Lax` cookie, that is the CSRF defense. Another account's garden, planting or journal answers 404, never 403, so ids can't be probed.
+
+## Data
+
+Gardens and plantings are relational, so they live in Postgres in third normal form. Each planting's journal is a history whose entries differ in shape, read as one unit, so it is one MongoDB document. Why, and what happens across the two: [ADR-011](docs/adr/0011-polyglot-persistence.md).
+
+```mermaid
+erDiagram
+  users ||--o{ gardens : "owns (cascade)"
+  gardens ||--o{ plantings : "contains (cascade)"
+  crops ||--o{ plantings : "planted as (restrict)"
+  plantings ||--o| journal : "_id = planting id"
+```
+
+| Table       | Key columns                                                               | Indexes and constraints                                              |
+| ----------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `crops`     | `name`, `frost_tolerance`, `min_temp_c`                                   | Unique name; read-only to the API                                    |
+| `gardens`   | `owner_id → users`, `name`, `kind`                                        | Unique `(owner_id, lower(name))`                                     |
+| `plantings` | `garden_id → gardens`, `crop_id → crops`, `label`, `planted_on`, `status` | `(garden_id, planted_on)`, `(crop_id)`; CHECKs on status and lengths |
+
+A journal in MongoDB (`journals`, one document per planting):
+
+```json
+{
+  "_id": "01a265f1-1e0b-732f-a5cc-1e777b5898a4",
+  "ownerId": "3b144d43-…",
+  "gardenId": "01a265f1-…",
+  "garden": { "name": "Back bed" },
+  "crop": { "name": "Kale", "frostTolerance": "hardy" },
+  "label": "Lacinato",
+  "entries": [
+    {
+      "id": "01a265f1-…",
+      "at": "2026-12-11T16:30:31Z",
+      "kind": "water",
+      "note": "Deep soak",
+      "liters": 4.5
+    },
+    {
+      "id": "01a265f1-…",
+      "at": "2026-12-11T16:30:31Z",
+      "kind": "frost",
+      "note": "Row cover on",
+      "lowC": -3,
+      "covered": true
+    }
+  ],
+  "entryCount": 2,
+  "updatedAt": "2026-12-11T16:30:31Z"
+}
+```
+
+A `$jsonSchema` validator rejects any other shape. Indexes: `{ ownerId: 1, updatedAt: -1 }` for the journal list and `{ gardenId: 1 }` for renames and cleanup.
 
 ## Repository layout
 
@@ -95,6 +168,7 @@ Writes must be `Content-Type: application/json` (415 otherwise), which together 
 | `apps/worker`    | Background jobs: forecast pulls and frost checks (W06) |
 | `packages/core`  | Pure domain rules and zod schemas. No I/O              |
 | `infra/postgres` | First-run role setup for the database                  |
+| `infra/mongo`    | First-run users and the journal role for MongoDB       |
 | `infra/caddy`    | Edge config: the web app and the load balancer         |
 | `docs/adr`       | Architecture decision records                          |
 | `docs/qa`        | Manual QA steps and video run sheet, one file per week |
@@ -111,10 +185,10 @@ pnpm install
 # 1. Generate DB passwords into ./secrets and create .env (both gitignored)
 sh scripts/init-secrets.sh
 
-# 2. Start Postgres for local dev (loopback port 5433, plus a firstfrost_test db)
-docker compose -f compose.yaml -f compose.dev.yaml up -d postgres
+# 2. Start Postgres and MongoDB for local dev (loopback ports 5433 and 27018, plus test databases)
+docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres mongo
 
-# 3. Create the tables
+# 3. Create the tables, and the journal collection with its validator and indexes
 pnpm migrate
 
 # 4. Run the API and the web app (two terminals)
@@ -153,6 +227,7 @@ curl -i http://localhost:8081/api/healthz   # version, and which replica answere
 docker compose up -d --scale api=3 --wait   # scale; the load balancer finds new replicas itself
 sh scripts/container-qa.sh            # Week 04 checks: images, users, endpoints, scaling, self-healing, limits
 sh scripts/lb-qa.sh                   # Week 03 checks: distribution, failover, isolation
+sh scripts/data-qa.sh                 # Week 05 checks: SQL and MongoDB CRUD, constraints, isolation
 
 # Ship a new version without dropping requests
 export FF_TAG=1.0.1 GIT_SHA=$(git rev-parse --short HEAD) && docker compose build
@@ -211,6 +286,24 @@ Steps and video timing are in [docs/qa/week-04.md](docs/qa/week-04.md). `sh scri
 | CPU and memory limits on every service, read-only roots               | ✅                                                     |               |
 | Rolling update with no failed requests; broken build never takes over | ✅ 300/300; broken build 222/222 and old replicas kept |               |
 | DevTools: status codes, headers, timings, clean console               | yours to check                                         |               |
+
+## QA checklist (Week 05)
+
+Steps and video timing are in [docs/qa/week-05.md](docs/qa/week-05.md). `sh scripts/data-qa.sh` runs them against a live stack and prints what each database stored; CI runs it on every pull request.
+
+| Check                                                                     | Script result (Claude's run, Dec 11) | Manual result |
+| ------------------------------------------------------------------------- | ------------------------------------ | ------------- |
+| SQL create, read (3NF join), update, delete through the API               | ✅                                   |               |
+| A failed planting rolls back the whole garden                             | ✅                                   |               |
+| Foreign keys refuse an orphan and a crop in use; delete cascades          | ✅                                   |               |
+| SQL-looking input stored as text                                          | ✅                                   |               |
+| MongoDB create, read, update, delete; five entry kinds                    | ✅                                   |               |
+| Validator rejects a bad document (code 121); `ff_app` can't drop it       | ✅                                   |               |
+| Journal list uses the `owner_recent` index                                | ✅                                   |               |
+| Garden rename reaches the journals; deleting a planting drops its journal | ✅                                   |               |
+| Another account gets 404 for every garden, planting and journal route     | ✅                                   |               |
+| Whole script                                                              | ✅ 36/36 (plus 63 API tests)         |               |
+| DevTools and the UI heuristics                                            | yours to check                       |               |
 
 ## Conventions
 

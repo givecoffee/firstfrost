@@ -4,7 +4,7 @@
 #   edge  172.31.10.0/24  public tier. Only the load balancer, which publishes 127.0.0.1:8081
 #                         for Caddy on the host (and the Cloudflare Tunnel behind it).
 #   app   172.31.20.0/24  private tier, internal. The load balancer and the API replicas.
-#   data  172.31.30.0/24  data tier, internal. Postgres, the migrator and the API.
+#   data  172.31.30.0/24  data tier, internal. Postgres, MongoDB, the migrator and the API.
 # The load balancer is the only container on both a public and a private network. The API
 # publishes no port, so nothing outside Docker can reach a replica except through it.
 # Nothing listens on a public interface. Docker-published ports bypass UFW, so
@@ -30,6 +30,12 @@ secrets:
     file: ./secrets/db_migrator_password
   db_app_password:
     file: ./secrets/db_app_password
+  mongo_root_password:
+    file: ./secrets/mongo_root_password
+  mongo_migrator_password:
+    file: ./secrets/mongo_migrator_password
+  mongo_app_password:
+    file: ./secrets/mongo_app_password
 
 networks:
   edge:
@@ -54,6 +60,7 @@ networks:
 
 volumes:
   pgdata: {}
+  mongodata: {}
 
 x-api-image: &api-image
   image: firstfrost-api:${FF_TAG:-local}
@@ -86,6 +93,45 @@ services:
       timeout: 3s
       retries: 10
 
+  # Planting journals (ADR-011). Same tier and rules as Postgres: data network only,
+  # passwords as secret files, least-privilege users made on first start.
+  mongo:
+    image: mongo:8.3@sha256:cfdf8c0faa29e1c50bc05925ce0851a5f358c43fe0ae352f605e6c17b1969b7b
+    # WiredTiger takes half the RAM it can see by default, which is the host's, not the
+    # container's limit. A quarter gigabyte is plenty for journals and stays under 512M.
+    command: ['mongod', '--wiredTigerCacheSizeGB', '0.25']
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo_root_password
+    secrets: [mongo_root_password, mongo_migrator_password, mongo_app_password]
+    volumes:
+      - mongodata:/data/db
+      - ./infra/mongo/init:/docker-entrypoint-initdb.d:ro
+    networks: [data]
+    # Only the data volumes and /tmp (the init scripts' temp files and mongod's socket)
+    # are writable. /data/configdb is a volume declared by the image.
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits: { cpus: '1.0', memory: 512M, pids: 200 }
+        reservations: { cpus: '0.1', memory: 128M }
+    restart: unless-stopped
+    healthcheck:
+      # The temporary server during first-time init listens on 127.0.0.1 only, so
+      # pinging the container's own hostname avoids "healthy" mid-init. (hostname -i
+      # would list one address per network, which mongosh can't parse.)
+      test:
+        [
+          'CMD-SHELL',
+          'mongosh --quiet --host "$(hostname)" --eval "quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)"',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
   migrate:
     <<: [*api-image, *hardened]
     command: ['node', 'dist/db/migrate.js']
@@ -95,10 +141,16 @@ services:
       DB_NAME: firstfrost
       MIGRATE_DB_USER: ff_migrator
       MIGRATE_DB_PASSWORD_FILE: /run/secrets/db_migrator_password
-    secrets: [db_migrator_password]
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_DB: firstfrost
+      MIGRATE_MONGO_USER: ff_migrator
+      MIGRATE_MONGO_PASSWORD_FILE: /run/secrets/mongo_migrator_password
+    secrets: [db_migrator_password, mongo_migrator_password]
     networks: [data]
     depends_on:
       postgres: { condition: service_healthy }
+      mongo: { condition: service_healthy }
     deploy:
       resources:
         limits: { cpus: '0.5', memory: 256M, pids: 100 }
@@ -115,13 +167,18 @@ services:
       DB_NAME: firstfrost
       DB_USER: ff_app
       DB_PASSWORD_FILE: /run/secrets/db_app_password
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_DB: firstfrost
+      MONGO_USER: ff_app
+      MONGO_PASSWORD_FILE: /run/secrets/mongo_app_password
       # Required, no defaults: compose refuses to start if these aren't set in the shell or .env
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://firstfrost.app}
       COOKIE_SECURE: ${COOKIE_SECURE:?set COOKIE_SECURE=true for HTTPS}
       # The load balancer overwrites X-Forwarded-For with the address it saw, so this is
       # safe here. On the server, set cf-connecting-ip (the visitor, not the host Caddy).
       TRUST_PROXY_HEADER: ${TRUST_PROXY_HEADER:-x-forwarded-for}
-    secrets: [db_app_password]
+    secrets: [db_app_password, mongo_app_password]
     # No `ports`: the replicas are reachable only on the private app network.
     networks: [app, data]
     deploy:

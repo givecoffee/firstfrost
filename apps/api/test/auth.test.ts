@@ -3,7 +3,7 @@
  * least-privilege role the API uses in production. Each test maps to the Week 02 QA
  * checklist or the security reality check.
  *
- * Needs: docker compose -f compose.yaml -f compose.dev.yaml up -d postgres
+ * Needs: docker compose -f compose.yaml -f compose.dev.yaml up -d postgres mongo
  */
 import { randomUUID } from 'node:crypto'
 import { sql } from 'kysely'
@@ -16,6 +16,7 @@ import { secret, type Config } from '../src/config.ts'
 import { setRole } from '../src/cli/promote.ts'
 import { createDb, type DB } from '../src/db/index.ts'
 import { defaultMigrationsDir, migrate } from '../src/db/migrate.ts'
+import { createMongo, type Mongo } from '../src/journal/mongo.ts'
 
 const env = process.env
 function need(name: string): string {
@@ -35,6 +36,13 @@ const config: Config = {
   port: 0,
   host: '127.0.0.1',
   db: { ...dbBase, user: need('DB_USER'), password: need('DB_PASSWORD') },
+  mongo: {
+    host: need('MONGO_HOST'),
+    port: Number(need('MONGO_PORT')),
+    database: need('TEST_MONGO_DB'),
+    user: need('MONGO_USER'),
+    password: need('MONGO_PASSWORD'),
+  },
   appOrigin: 'http://localhost:5173',
   cookieSecure: false,
   trustProxyHeader: 'x-test-ip', // lets each test act as its own client for rate limiting
@@ -46,6 +54,7 @@ let db: DB
 /** Connects as the migrator (table owner), like `pnpm admin:promote`. ff_app can't change roles. */
 let ownerDb: DB
 let app: ReturnType<typeof createApp>
+let mongo: Mongo
 
 beforeAll(async () => {
   const migrator = new pg.Client({
@@ -62,7 +71,8 @@ beforeAll(async () => {
     user: need('MIGRATE_DB_USER'),
     password: need('MIGRATE_DB_PASSWORD'),
   })
-  app = createApp({ db, config, logger: pino({ level: 'silent' }) })
+  mongo = createMongo(config.mongo)
+  app = createApp({ db, mongo, config, logger: pino({ level: 'silent' }) })
 })
 
 beforeEach(async () => {
@@ -73,6 +83,7 @@ beforeEach(async () => {
 afterAll(async () => {
   await db?.destroy()
   await ownerDb?.destroy()
+  await mongo?.client.close()
 })
 
 // ---- helpers ---------------------------------------------------------------
@@ -406,6 +417,7 @@ describe('health and headers', () => {
     const r = await call('GET', '/api/healthz')
     expect(r.status).toBe(200)
     expect(healthResponse.parse(r.json).status).toBe('ok')
+    expect(healthResponse.parse(r.json).checks?.postgres).toBe('ok')
   })
 
   it('tags every response with a request id', async () => {

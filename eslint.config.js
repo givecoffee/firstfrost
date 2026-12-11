@@ -72,6 +72,13 @@ export default defineConfig(
     },
   },
 
+  // MongoDB init scripts run in mongosh, which has its own globals and CommonJS require.
+  {
+    files: ['infra/mongo/**/*.js'],
+    languageOptions: { globals: { ...globals.node, db: 'readonly', print: 'readonly' } },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+
   // Plain JS config files aren't part of any tsconfig.
   {
     files: ['**/*.js'],

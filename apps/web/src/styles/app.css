@@ -226,3 +226,153 @@ th {
     overflow-x: auto;
   }
 }
+
+/* ---- Week 05: gardens, plantings and journals ---------------------------- */
+
+h2 {
+  font: 500 var(--step-1) / 1.2 var(--font-display);
+  margin: 0 0 var(--space-4);
+}
+h3 {
+  font-size: var(--step-0);
+  margin: 0;
+}
+.stack {
+  display: grid;
+  gap: var(--space-6);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: end;
+}
+.grow {
+  flex: 1 1 14rem;
+}
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 4px);
+  padding: var(--space-3);
+  min-height: 44px;
+  max-width: 100%;
+}
+textarea {
+  resize: vertical;
+  width: 100%;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  font-weight: 400;
+}
+.check input {
+  min-height: auto;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.small {
+  font-size: var(--step--1);
+}
+button.small {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+}
+/* Long labels and notes wrap instead of stretching the table off the screen. */
+.wrap {
+  overflow-wrap: anywhere;
+}
+.actions-cell {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: end;
+}
+tr[aria-current='true'] td {
+  background: var(--surface-raised);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-4);
+}
+.tile {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.tile:hover {
+  border-color: var(--accent);
+}
+.tile-name {
+  font: 500 var(--step-1) / 1.2 var(--font-display);
+}
+.danger-zone {
+  margin-top: var(--space-6);
+}
+.entries {
+  list-style: none;
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.entries li {
+  display: grid;
+  grid-template-columns: 6rem 1fr auto;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+/* Kind is spelled out in text, so the color is a second cue, never the only one. */
+.entry-kind {
+  font-size: var(--step--1);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.kind-frost {
+  color: var(--frost);
+}
+.kind-harvest {
+  color: var(--accent);
+}
+.entry-form {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-6);
+}
+
+@media (max-width: 640px) {
+  .entries li {
+    grid-template-columns: 1fr auto;
+  }
+  .entries .entry-kind {
+    grid-column: 1 / -1;
+  }
+  .actions-cell {
+    flex-direction: column;
+  }
+}
