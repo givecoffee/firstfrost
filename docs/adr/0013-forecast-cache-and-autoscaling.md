@@ -94,6 +94,7 @@ The k6 script in `loadtest/forecast.js` is the traffic spike. `scripts/scale-qa.
 - Two more services to run (Valkey and the proxy), each small (0.5 and 0.25 CPU, 128 MB).
 - A forecast can be up to about 16 minutes old. For "will it freeze tonight" that's fine; it would not be for a live radar.
 - The autoscaler is a process someone has to run. On the real server that would be a systemd unit beside Compose; on a single small server it mostly proves the idea, because replicas can't use more CPU than the machine has. The decision logic is the part that carries over to Kubernetes, where the real HPA would replace it.
+- More replicas means more database connections. Every replica opens its own pool, and they all log in as the same Postgres role, so the pool size times the most replicas must fit under that role's connection limit. The first spike in CI found this the hard way: at 6 replicas with 10 connections each, Postgres refused the role's 21st connection and 572 forecast requests got a 500. Each replica now holds at most 4 (`DB_POOL_MAX`), and the role's limit is 60: 6 replicas, doubled for a moment during a rolling update, plus the worker's 3. A replica at half a core rarely needs more than 4 queries at once; a request waits for a free connection (up to 5 s) instead of failing.
 
 ### Known limits
 

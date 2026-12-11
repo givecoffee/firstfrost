@@ -18,7 +18,8 @@ export function createDb(db: Config['db']): DB {
         database: db.database,
         user: db.user,
         password: db.password,
-        max: 10,
+        // Per replica, and every replica shares ff_app's connection limit (01-roles.sh).
+        max: db.poolMax,
         connectionTimeoutMillis: 5_000,
         idleTimeoutMillis: 30_000,
       }),

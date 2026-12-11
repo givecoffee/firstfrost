@@ -52,6 +52,10 @@ $COMPOSE logs --no-log-prefix --since "$spike_started" lb 2>/dev/null |
 echo "API warnings and errors during the spike (count, message):"
 $COMPOSE logs --no-log-prefix --since "$spike_started" api 2>/dev/null |
   jq -Rr 'fromjson? | select(.level >= 40) | "\(.msg) \(.err.message // "")"' | sort | uniq -c | sort -rn | head -n 10
+# A failed request during the spike is a bug, not noise: the spike is 40 users, and the
+# first run of this script found 572 answers of 500 from Postgres' connection limit.
+api_errors=$($COMPOSE logs --no-log-prefix --since "$spike_started" api 2>/dev/null |
+  jq -Rc 'fromjson? | select(.level >= 50)' | wc -l | tr -d ' ')
 echo "Load balancer warnings and errors during the spike (count, message):"
 $COMPOSE logs --no-log-prefix --since "$spike_started" lb 2>/dev/null |
   jq -Rr 'fromjson? | select(.level == "warn" or .level == "error") | "\(.msg) \(.error // "" | .[0:120])"' | sort | uniq -c | sort -rn | head -n 10
@@ -60,6 +64,7 @@ peak=$(jq -s 'map(.replicas) | max' "$tmp/scale.log")
 ups=$(jq -s 'map(select(.action == "scale-up")) | length' "$tmp/scale.log")
 [ "${peak:-0}" -gt 2 ] && pass "1b. scaled out under load (peak ${peak} replicas, ${ups} scale-ups)" \
   || fail "1b. never scaled past 2 (peak ${peak:-none})"
+check "1c. no API errors during the spike" "$api_errors" 0
 first_up=$(jq -rs 'map(select(.action == "scale-up")) | first | "\(.time) at \(.avgUtilization * 100 | round)% of reservation"' "$tmp/scale.log")
 [ "$ups" -gt 0 ] && echo "      first scale-up: $first_up"
 

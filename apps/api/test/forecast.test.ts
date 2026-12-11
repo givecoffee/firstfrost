@@ -34,6 +34,7 @@ function need(name: string): string {
 }
 
 const dbBase = {
+  poolMax: 4,
   host: need('DB_HOST'),
   port: Number(need('DB_PORT')),
   database: need('TEST_DB_NAME'),

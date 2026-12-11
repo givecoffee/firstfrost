@@ -92,7 +92,7 @@ FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
 | 1e  | The API's cache user can't touch other keys or the server | `FLUSHALL` as `ff_app`             | `NOPERM`                                        |        |
 | 2a  | Baseline replicas                                         | `docker compose ps api`            | 2                                               |        |
 | 2b  | CPU crosses 50% under the spike and replicas are added    | `pnpm autoscale` during `spike.sh` | `scale-up`, more replicas, up to 6 at most      |        |
-| 2c  | No failed requests while replicas join                    | k6 summary                         | `http_req_failed` under 1%                      |        |
+| 2c  | No failed requests while replicas join                    | k6 summary, `scale-qa.sh` 1c       | `http_req_failed` 0%, no API errors             |        |
 | 3a  | After the spike, capacity is held through the window      | `pnpm autoscale`                   | `hold … waiting out the window`                 |        |
 | 3b  | Then it scales back to the minimum                        | `docker compose ps api`            | 2                                               |        |
 | 4a  | DevTools: clean 200s and cache headers                    | Network tab                        | `200`, `X-Cache` on every forecast              |        |
@@ -101,6 +101,8 @@ FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
 | 4d  | The API can reach only the forecast host                  | `cache-qa.sh` 6a–6c                | Other hosts refused by the proxy                |        |
 
 ## Notes from the AI pre-check
+
+- The first full CI spike passed k6's 1% threshold with 688 failed requests, and they were real: 572 forecast requests got a 500 because six replicas' connection pools added up to more than the database role allows. Fixed in the pool size and the role's limit (ADR-013), and the spike now fails on any API error. On a server whose database was created before this change, the role keeps its old limit until you run `ALTER ROLE ff_app CONNECTION LIMIT 60;` once as the Postgres superuser.
 
 - `scripts/cache-qa.sh` and `scripts/scale-qa.sh` were run by CI, not in Claude's workspace, because the container images can't be built there. The CI run's step summary has the autoscaler's log and the k6 thresholds.
 - The real Open-Meteo path was checked only up to the proxy (a request to another host was refused and logged). Claude's workspace can't reach Open-Meteo, and CI uses the simulated source, so the first real forecast through the proxy will be on your machine. If it fails, the API answers 503 with a plain message and the proxy's log (`docker compose logs egress`) shows why.

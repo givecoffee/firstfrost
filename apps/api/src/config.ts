@@ -30,6 +30,8 @@ const ConfigSchema = z.object({
     database: required('DB_NAME'),
     user: required('DB_USER'),
     password: required('DB_PASSWORD or DB_PASSWORD_FILE'),
+    /** Connections each replica may hold. Times the most replicas, it must stay under the role's limit. */
+    poolMax: z.coerce.number().int().min(1).max(20).default(4),
   }),
   /** MongoDB holds planting journals (ADR-011). Same rules as db: everything explicit. */
   mongo: z.object({
@@ -102,6 +104,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       database: env.DB_NAME,
       user: env.DB_USER,
       password: secret('DB_PASSWORD', env),
+      poolMax: env.DB_POOL_MAX,
     },
     mongo: {
       host: env.MONGO_HOST,

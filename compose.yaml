@@ -281,6 +281,9 @@ services:
       DB_NAME: firstfrost
       DB_USER: ff_app
       DB_PASSWORD_FILE: /run/secrets/db_app_password
+      # Connections per replica. Every replica and the worker share ff_app's limit of 60
+      # (infra/postgres/init/01-roles.sh), which allows 12 replicas during a rolling update.
+      DB_POOL_MAX: ${DB_POOL_MAX:-4}
       MONGO_HOST: mongo
       MONGO_PORT: 27017
       MONGO_DB: firstfrost
