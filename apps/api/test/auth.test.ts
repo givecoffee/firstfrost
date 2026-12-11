@@ -12,6 +12,7 @@ import { pino } from 'pino'
 import { healthResponse } from '@firstfrost/core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.ts'
+import { idleCache, unusedForecast, unusedValkey } from './stand-ins.ts'
 import type { FrostQueue } from '../src/queue/frost-queue.ts'
 import { secret, type Config } from '../src/config.ts'
 import { setRole } from '../src/cli/promote.ts'
@@ -27,6 +28,7 @@ function need(name: string): string {
 }
 
 const dbBase = {
+  poolMax: 4,
   host: need('DB_HOST'),
   port: Number(need('DB_PORT')),
   database: need('TEST_DB_NAME'), // never the dev database: every test run deletes all users
@@ -46,6 +48,7 @@ const config: Config = {
   },
   // Not used here: these tests get a stand-in queue (frost.test.ts uses the real one).
   rabbit: { host: '127.0.0.1', port: 1, vhost: '/', user: 'none', password: 'none' },
+  ...unusedValkey,
   appOrigin: 'http://localhost:5173',
   cookieSecure: false,
   trustProxyHeader: 'x-test-ip', // lets each test act as its own client for rate limiting
@@ -80,7 +83,15 @@ beforeAll(async () => {
     password: need('MIGRATE_DB_PASSWORD'),
   })
   mongo = createMongo(config.mongo)
-  app = createApp({ db, mongo, queue: idleQueue, config, logger: pino({ level: 'silent' }) })
+  app = createApp({
+    db,
+    mongo,
+    queue: idleQueue,
+    cache: idleCache,
+    forecast: unusedForecast,
+    config,
+    logger: pino({ level: 'silent' }),
+  })
 })
 
 beforeEach(async () => {

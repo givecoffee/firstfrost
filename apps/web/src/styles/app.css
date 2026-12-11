@@ -399,3 +399,45 @@ details[open] summary {
     flex-direction: column;
   }
 }
+
+/* Frost forecast (Week 07): seven nights in a row, frost nights marked in words and colour. */
+.row.between {
+  justify-content: space-between;
+  align-items: center;
+}
+.nights {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-4) 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+  gap: var(--space-2);
+}
+.night {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+.night-day {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+.night-low {
+  font-size: var(--step-1);
+  font-variant-numeric: tabular-nums;
+}
+.night-tag {
+  min-height: 1.25em;
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+.night.frost {
+  border-color: var(--frost);
+}
+.night.frost .night-low,
+.night.frost .night-tag {
+  color: var(--frost);
+}

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
-import { logLevel } from '@firstfrost/core'
+import { FORECAST_SOURCES, logLevel } from '@firstfrost/core'
 import { z } from 'zod'
 
 /**
@@ -30,6 +30,8 @@ const ConfigSchema = z.object({
     database: required('DB_NAME'),
     user: required('DB_USER'),
     password: required('DB_PASSWORD or DB_PASSWORD_FILE'),
+    /** Connections each replica may hold. Times the most replicas, it must stay under the role's limit. */
+    poolMax: z.coerce.number().int().min(1).max(20).default(4),
   }),
   /** MongoDB holds planting journals (ADR-011). Same rules as db: everything explicit. */
   mongo: z.object({
@@ -46,6 +48,23 @@ const ConfigSchema = z.object({
     vhost: required('RABBITMQ_VHOST'),
     user: required('RABBITMQ_USER'),
     password: required('RABBITMQ_PASSWORD or RABBITMQ_PASSWORD_FILE'),
+  }),
+  /** Valkey caches forecasts (ADR-013). The API's user may only GET and SET forecast:* keys. */
+  valkey: z.object({
+    host: required('VALKEY_HOST'),
+    port: z.coerce.number({ error: 'VALKEY_PORT is required' }).int(),
+    user: required('VALKEY_USER'),
+    password: required('VALKEY_PASSWORD or VALKEY_PASSWORD_FILE'),
+  }),
+  forecast: z.object({
+    /** open-meteo (real, needs the egress proxy in containers) or simulated (no network). */
+    source: z.enum(FORECAST_SOURCES, { error: 'FORECAST_SOURCE must be open-meteo or simulated' }),
+    /** How long a forecast stays cached. Open-Meteo's model runs update about hourly. */
+    ttlSeconds: z.coerce
+      .number({ error: 'FORECAST_TTL_SECONDS is required' })
+      .int()
+      .min(10, 'FORECAST_TTL_SECONDS must be between 10 and 86400')
+      .max(86_400, 'FORECAST_TTL_SECONDS must be between 10 and 86400'),
   }),
   /** Exact origin of the web app, e.g. https://firstfrost.app. Used for the CSRF origin check. */
   appOrigin: z.url({ error: 'APP_ORIGIN must be a full origin like http://localhost:5173' }),
@@ -85,6 +104,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       database: env.DB_NAME,
       user: env.DB_USER,
       password: secret('DB_PASSWORD', env),
+      poolMax: env.DB_POOL_MAX,
     },
     mongo: {
       host: env.MONGO_HOST,
@@ -100,6 +120,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       user: env.RABBITMQ_USER,
       password: secret('RABBITMQ_PASSWORD', env),
     },
+    valkey: {
+      host: env.VALKEY_HOST,
+      port: env.VALKEY_PORT,
+      user: env.VALKEY_USER,
+      password: secret('VALKEY_PASSWORD', env),
+    },
+    forecast: { source: env.FORECAST_SOURCE, ttlSeconds: env.FORECAST_TTL_SECONDS },
     appOrigin: env.APP_ORIGIN,
     cookieSecure: bool(env.COOKIE_SECURE),
     trustProxyHeader: (env.TRUST_PROXY_HEADER ?? '').toLowerCase(),

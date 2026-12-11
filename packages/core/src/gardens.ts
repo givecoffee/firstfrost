@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { GardenLocation, type GardenLocationT } from './forecast.ts'
 
 // Gardens, plantings and planting journals (ADR-011). Shared by the forms and the API,
 // so a value the form accepts is a value the API accepts.
@@ -63,12 +64,14 @@ export const PlantingPatch = z
 export const GardenInput = z.object({
   name: gardenName,
   kind: z.enum(GARDEN_KINDS).default('outdoor'),
+  /** Rounded to 0.1° on the way in (forecast.ts). null = no forecast for this garden. */
+  location: GardenLocation.nullable().default(null),
   /** Optional first plantings, saved in the same transaction as the garden. */
   plantings: z.array(PlantingInput).max(50, 'At most 50 plantings at once.').default([]),
 })
 
 export const GardenPatch = z
-  .object({ name: gardenName, kind: z.enum(GARDEN_KINDS) })
+  .object({ name: gardenName, kind: z.enum(GARDEN_KINDS), location: GardenLocation.nullable() })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Send at least one field to change.')
 
@@ -140,6 +143,8 @@ export interface GardenSummary {
 }
 
 export interface Garden extends Omit<GardenSummary, 'plantingCount'> {
+  /** Rounded to 0.1°. null until the owner sets it. */
+  location: GardenLocationT | null
   plantings: Planting[]
 }
 

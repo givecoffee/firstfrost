@@ -125,7 +125,15 @@ export function gardenRoutes({ db, mongo }: Deps) {
   async function loadGarden(id: string, ownerId: string): Promise<Garden | undefined> {
     const g = await db
       .selectFrom('gardens')
-      .select(['id', 'name', 'kind', 'created_at', 'updated_at'])
+      .select([
+        'id',
+        'name',
+        'kind',
+        'created_at',
+        'updated_at',
+        sql<number | null>`lat::float8`.as('lat'),
+        sql<number | null>`lon::float8`.as('lon'),
+      ])
       .where('id', '=', id)
       .where('owner_id', '=', ownerId)
       .executeTakeFirst()
@@ -139,6 +147,7 @@ export function gardenRoutes({ db, mongo }: Deps) {
       id: g.id,
       name: g.name,
       kind: g.kind,
+      location: g.lat === null || g.lon === null ? null : { lat: g.lat, lon: g.lon },
       createdAt: g.created_at.toISOString(),
       updatedAt: g.updated_at.toISOString(),
       plantings: plantings.map(toPlanting),
@@ -155,7 +164,7 @@ export function gardenRoutes({ db, mongo }: Deps) {
   app.post('/gardens', async (c) => {
     const body = await parseBody(c, GardenInput)
     if (!body.ok) return body.res
-    const { name, kind, plantings } = body.data
+    const { name, kind, location, plantings } = body.data
     const ownerId = owner(c)
     try {
       // The garden and its first plantings commit together or not at all: one bad crop id
@@ -163,7 +172,13 @@ export function gardenRoutes({ db, mongo }: Deps) {
       const id = await db.transaction().execute(async (trx) => {
         const g = await trx
           .insertInto('gardens')
-          .values({ owner_id: ownerId, name, kind })
+          .values({
+            owner_id: ownerId,
+            name,
+            kind,
+            lat: location?.lat ?? null,
+            lon: location?.lon ?? null,
+          })
           .returning('id')
           .executeTakeFirstOrThrow()
         if (plantings.length > 0) {
@@ -199,10 +214,16 @@ export function gardenRoutes({ db, mongo }: Deps) {
     const body = await parseBody(c, GardenPatch)
     if (!body.ok) return body.res
     const ownerId = owner(c)
+    const { name, kind, location } = body.data
     try {
       const updated = await db
         .updateTable('gardens')
-        .set(body.data)
+        .set({
+          ...(name !== undefined && { name }),
+          ...(kind !== undefined && { kind }),
+          // null clears the location; leaving it out leaves it as it was.
+          ...(location !== undefined && { lat: location?.lat ?? null, lon: location?.lon ?? null }),
+        })
         .where('id', '=', id)
         .where('owner_id', '=', ownerId)
         .returning(['id', 'name'])

@@ -1,0 +1,12 @@
+{
+  "name": "@firstfrost/autoscaler",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scales the compose api service on CPU, with the Kubernetes HPA's rules (ADR-013). Runs on the host; no dependencies.",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}

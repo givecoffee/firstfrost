@@ -1,8 +1,11 @@
 import type {
+  CacheOutcome,
   Crop,
   EntryInputT,
+  Forecast,
   FrostCheck,
   Garden,
+  GardenLocationT,
   GardenKind,
   GardenSummary,
   Journal,
@@ -69,8 +72,10 @@ export const api = {
   garden: (id: string) => request<{ garden: Garden }>('GET', `/gardens/${id}`),
   createGarden: (body: { name: string; kind: GardenKind }) =>
     request<{ garden: Garden }>('POST', '/gardens', body),
-  updateGarden: (id: string, body: { name?: string; kind?: GardenKind }) =>
-    request<{ garden: Garden }>('PATCH', `/gardens/${id}`, body),
+  updateGarden: (
+    id: string,
+    body: { name?: string; kind?: GardenKind; location?: GardenLocationT | null },
+  ) => request<{ garden: Garden }>('PATCH', `/gardens/${id}`, body),
   deleteGarden: (id: string) => request<undefined>('DELETE', `/gardens/${id}`),
   addPlanting: (
     gardenId: string,
@@ -96,4 +101,8 @@ export const api = {
   frostChecks: (gardenId: string) =>
     request<{ checks: FrostCheck[] }>('GET', `/gardens/${gardenId}/frost-checks`),
   frostCheck: (id: string) => request<{ check: FrostCheck }>('GET', `/frost-checks/${id}`),
+
+  // Nightly lows through the API's Valkey cache (Week 07).
+  forecast: (gardenId: string) =>
+    request<{ forecast: Forecast; cache: CacheOutcome }>('GET', `/gardens/${gardenId}/forecast`),
 }

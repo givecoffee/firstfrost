@@ -13,5 +13,6 @@ One file per decision, numbered in order. A decision that changes gets a new ADR
 | [010](0010-production-images-and-compose.md)          | Production images; Compose, not Kubernetes                           | Accepted |
 | [011](0011-polyglot-persistence.md)                   | Postgres for gardens, MongoDB for journals                           | Accepted |
 | [012](0012-queued-frost-checks.md)                    | Queued frost checks: RabbitMQ, a retry queue and a dead-letter queue | Accepted |
+| [013](0013-forecast-cache-and-autoscaling.md)         | Forecast cache in Valkey, an egress allowlist, a Compose autoscaler  | Accepted |
 
 ADRs 001–003 are still in the planning docs and will be brought over as their issues are worked.

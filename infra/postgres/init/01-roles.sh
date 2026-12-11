@@ -24,7 +24,11 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
   -v migrator_pw="$migrator_pw" \
   -v app_pw="$app_pw" <<'SQL'
 CREATE ROLE ff_migrator LOGIN PASSWORD :'migrator_pw';
-CREATE ROLE ff_app      LOGIN PASSWORD :'app_pw' CONNECTION LIMIT 20;
+-- The API and the worker share ff_app. Budget: up to 6 API replicas (the autoscaler's
+-- maximum), doubled for a moment during a rolling update, at DB_POOL_MAX=4 each, plus the
+-- worker's 3: 12 x 4 + 3 = 51. Postgres allows 100 in all, so 60 leaves room for the
+-- migrator and an admin session. Raise the two together (ADR-013).
+CREATE ROLE ff_app      LOGIN PASSWORD :'app_pw' CONNECTION LIMIT 60;
 SQL
 
 databases="firstfrost"

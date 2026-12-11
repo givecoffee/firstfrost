@@ -8,16 +8,18 @@ A local-first garden tracker for indoor and outdoor growing, from soil beds to h
 
 ## Stack
 
-| Layer   | Choice                                          | Why (details in [`docs/adr`](docs/adr))                                                                                  |
-| ------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Web     | React 19 + React Compiler, Vite 8               | Local-first client; same origin as the API in dev and prod                                                               |
-| API     | Hono on Node 26                                 | Small, typed, standard `Request`/`Response`; runs TypeScript directly                                                    |
-| Auth    | Own server-side sessions, Argon2id              | Revocable instantly, every line auditable ([ADR-005](docs/adr/0005-own-server-side-sessions.md))                         |
-| Data    | PostgreSQL 18 + Kysely, plain SQL migrations    | Parameterized queries, readable SQL ([ADR-006](docs/adr/0006-kysely-and-plain-sql-migrations.md))                        |
-| Journal | MongoDB 8.3                                     | Per-planting history with a different shape per entry ([ADR-011](docs/adr/0011-polyglot-persistence.md))                 |
-| Queue   | RabbitMQ 4.4 (quorum queues) + a worker         | Frost checks answer at once and run in the background ([ADR-012](docs/adr/0012-queued-frost-checks.md))                  |
-| Shared  | `packages/core`: domain rules and zod schemas   | The form, the API and the worker use the same rules                                                                      |
-| Runtime | Docker Compose behind Cloudflare Tunnel + Caddy | No inbound web ports on the server; Compose over Kubernetes in [ADR-010](docs/adr/0010-production-images-and-compose.md) |
+| Layer   | Choice                                          | Why (details in [`docs/adr`](docs/adr))                                                                                              |
+| ------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Web     | React 19 + React Compiler, Vite 8               | Local-first client; same origin as the API in dev and prod                                                                           |
+| API     | Hono on Node 26                                 | Small, typed, standard `Request`/`Response`; runs TypeScript directly                                                                |
+| Auth    | Own server-side sessions, Argon2id              | Revocable instantly, every line auditable ([ADR-005](docs/adr/0005-own-server-side-sessions.md))                                     |
+| Data    | PostgreSQL 18 + Kysely, plain SQL migrations    | Parameterized queries, readable SQL ([ADR-006](docs/adr/0006-kysely-and-plain-sql-migrations.md))                                    |
+| Journal | MongoDB 8.3                                     | Per-planting history with a different shape per entry ([ADR-011](docs/adr/0011-polyglot-persistence.md))                             |
+| Queue   | RabbitMQ 4.4 (quorum queues) + a worker         | Frost checks answer at once and run in the background ([ADR-012](docs/adr/0012-queued-frost-checks.md))                              |
+| Cache   | Valkey 9.2, cache-aside, a TTL on every key     | Forecasts shared by every replica; the API keeps working when it's down ([ADR-013](docs/adr/0013-forecast-cache-and-autoscaling.md)) |
+| Scaling | `pnpm autoscale`: the HPA's formula for Compose | 2–6 API replicas at 50% CPU, scale-down window against flapping ([ADR-013](docs/adr/0013-forecast-cache-and-autoscaling.md))         |
+| Shared  | `packages/core`: domain rules and zod schemas   | The form, the API and the worker use the same rules                                                                                  |
+| Runtime | Docker Compose behind Cloudflare Tunnel + Caddy | No inbound web ports on the server; Compose over Kubernetes in [ADR-010](docs/adr/0010-production-images-and-compose.md)             |
 
 The full stack and the reasoning behind each choice is in [ADR-007](docs/adr/0007-stack.md).
 
@@ -56,8 +58,9 @@ Security boundaries, outside in:
 
 - No container listens on a public interface. Only the load balancer publishes a port, `127.0.0.1:8081` (Docker-published ports bypass UFW, so loopback binding is what keeps it private).
 - The API replicas publish nothing. They're reachable only through `lb`, and with their networks in isolated gateway mode not even the server itself can reach them by IP.
-- `app` and `data` are `internal` networks: no route to the internet. Postgres and MongoDB have no published port.
-- The API connects as `ff_app`, which can read and write rows but can't change the schema or read migration history. In MongoDB its role allows only find, insert, update and remove on `journals`; it can't drop or reindex the collection.
+- `app` and `data` are `internal` networks: no route to the internet. Postgres, MongoDB, RabbitMQ and Valkey have no published port.
+- The one way out is the `egress` proxy, which allows a single host (the forecast service) and logs every refusal.
+- The API connects as `ff_app`, which can read and write rows but can't change the schema or read migration history. In MongoDB its role allows only find, insert, update and remove on `journals`; it can't drop or reindex the collection. In Valkey it can only get and set `forecast:*` keys.
 - Database passwords are Docker secrets mounted as files, never environment variables or committed files.
 - RBAC is enforced in API middleware (`requireAuth` → 401, `requireRole('admin')` → 403). The UI hiding the Admin link is cosmetic.
 - Every request gets an `X-Request-Id`, which appears on its JSON log line, so an error a user reports can be matched to the server log.
@@ -80,35 +83,36 @@ Three images, all built from the repo root, all non-root, each with its own heal
 
 ## API
 
-| Method | Path                                          | Access | Notes                                                                                |
-| ------ | --------------------------------------------- | ------ | ------------------------------------------------------------------------------------ |
-| GET    | `/api/healthz`                                | public | `checks.postgres`, `checks.mongo`, `checks.rabbitmq`; 503 only when Postgres is down |
-| GET    | `/api/auth/session`                           | public | `{ user }` or `{ user: null }`                                                       |
-| POST   | `/api/auth/register`                          | public | Always creates role `user`. Rate-limited                                             |
-| POST   | `/api/auth/login`                             | public | Generic 401 for any bad credentials. Rate-limited                                    |
-| POST   | `/api/auth/logout`                            | user   | Deletes the session server-side                                                      |
-| GET    | `/api/me`                                     | user   | 401 when logged out                                                                  |
-| GET    | `/api/admin/users`                            | admin  | 403 for users. Never returns hashes                                                  |
-| GET    | `/api/admin/stats`                            | admin  | Account and session counts                                                           |
-| GET    | `/api/crops`                                  | user   | Reference list: frost tolerance and minimum temperature                              |
-| GET    | `/api/gardens`                                | user   | Your gardens, with planting counts                                                   |
-| POST   | `/api/gardens`                                | user   | Creates a garden and any first plantings in one transaction                          |
-| GET    | `/api/gardens/:id`                            | user   | The garden with its plantings and crops (one join)                                   |
-| PATCH  | `/api/gardens/:id`                            | user   | Rename (journals pick up the new name) or change kind                                |
-| DELETE | `/api/gardens/:id`                            | user   | Cascades to plantings in Postgres, then removes their journals                       |
-| POST   | `/api/gardens/:id/plantings`                  | user   | 400 with a field message for an unknown crop                                         |
-| PATCH  | `/api/plantings/:id`                          | user   | Partial update; fields you leave out stay as they are                                |
-| DELETE | `/api/plantings/:id`                          | user   | Also removes its journal                                                             |
-| GET    | `/api/journals`                               | user   | Your journals, newest first, without their entries                                   |
-| POST   | `/api/plantings/:id/journal`                  | user   | Starts the MongoDB journal; 409 if it exists                                         |
-| GET    | `/api/plantings/:id/journal`                  | user   | The whole journal in one read                                                        |
-| DELETE | `/api/plantings/:id/journal`                  | user   | Removes the journal, keeps the planting                                              |
-| POST   | `/api/plantings/:id/journal/entries`          | user   | water, feed, observe, harvest or frost; 409 at 500 entries                           |
-| PATCH  | `/api/plantings/:id/journal/entries/:entryId` | user   | Edits an entry's note                                                                |
-| DELETE | `/api/plantings/:id/journal/entries/:entryId` | user   |                                                                                      |
-| POST   | `/api/gardens/:id/frost-checks`               | user   | `{ "lowC": -2 }`. 202 with `Location` at once; 503 if the queue refuses; 20 a minute |
-| GET    | `/api/gardens/:id/frost-checks`               | user   | The garden's last checks, newest first                                               |
-| GET    | `/api/frost-checks/:id`                       | user   | `queued`, `processing`, `completed` with the plants at risk, or `failed`             |
+| Method | Path                                          | Access | Notes                                                                                 |
+| ------ | --------------------------------------------- | ------ | ------------------------------------------------------------------------------------- |
+| GET    | `/api/healthz`                                | public | `checks.postgres`, `.mongo`, `.rabbitmq`, `.valkey`; 503 only when Postgres is down   |
+| GET    | `/api/auth/session`                           | public | `{ user }` or `{ user: null }`                                                        |
+| POST   | `/api/auth/register`                          | public | Always creates role `user`. Rate-limited                                              |
+| POST   | `/api/auth/login`                             | public | Generic 401 for any bad credentials. Rate-limited                                     |
+| POST   | `/api/auth/logout`                            | user   | Deletes the session server-side                                                       |
+| GET    | `/api/me`                                     | user   | 401 when logged out                                                                   |
+| GET    | `/api/admin/users`                            | admin  | 403 for users. Never returns hashes                                                   |
+| GET    | `/api/admin/stats`                            | admin  | Account and session counts                                                            |
+| GET    | `/api/crops`                                  | user   | Reference list: frost tolerance and minimum temperature                               |
+| GET    | `/api/gardens`                                | user   | Your gardens, with planting counts                                                    |
+| POST   | `/api/gardens`                                | user   | Creates a garden and any first plantings in one transaction                           |
+| GET    | `/api/gardens/:id`                            | user   | The garden with its plantings and crops (one join)                                    |
+| PATCH  | `/api/gardens/:id`                            | user   | Rename, change kind, or set or clear the location (rounded to 0.1°)                   |
+| GET    | `/api/gardens/:id/forecast`                   | user   | 7 nightly lows. `X-Cache` HIT, MISS or BYPASS; 409 with no location; 503 if no source |
+| DELETE | `/api/gardens/:id`                            | user   | Cascades to plantings in Postgres, then removes their journals                        |
+| POST   | `/api/gardens/:id/plantings`                  | user   | 400 with a field message for an unknown crop                                          |
+| PATCH  | `/api/plantings/:id`                          | user   | Partial update; fields you leave out stay as they are                                 |
+| DELETE | `/api/plantings/:id`                          | user   | Also removes its journal                                                              |
+| GET    | `/api/journals`                               | user   | Your journals, newest first, without their entries                                    |
+| POST   | `/api/plantings/:id/journal`                  | user   | Starts the MongoDB journal; 409 if it exists                                          |
+| GET    | `/api/plantings/:id/journal`                  | user   | The whole journal in one read                                                         |
+| DELETE | `/api/plantings/:id/journal`                  | user   | Removes the journal, keeps the planting                                               |
+| POST   | `/api/plantings/:id/journal/entries`          | user   | water, feed, observe, harvest or frost; 409 at 500 entries                            |
+| PATCH  | `/api/plantings/:id/journal/entries/:entryId` | user   | Edits an entry's note                                                                 |
+| DELETE | `/api/plantings/:id/journal/entries/:entryId` | user   |                                                                                       |
+| POST   | `/api/gardens/:id/frost-checks`               | user   | `{ "lowC": -2 }`. 202 with `Location` at once; 503 if the queue refuses; 20 a minute  |
+| GET    | `/api/gardens/:id/frost-checks`               | user   | The garden's last checks, newest first                                                |
+| GET    | `/api/frost-checks/:id`                       | user   | `queued`, `processing`, `completed` with the plants at risk, or `failed`              |
 
 Writes must be `Content-Type: application/json` (415 otherwise), except a `DELETE` with no body. Together with the Origin check and the `SameSite=Lax` cookie, that is the CSRF defense. Another account's garden, planting or journal answers 404, never 403, so ids can't be probed.
 
@@ -136,6 +140,36 @@ flowchart LR
 - **Each job runs once.** The worker acks only after the result is written, and it claims a job only while it is `queued` or `processing`, so a message delivered twice does nothing the second time.
 - **Retries, then a dead-letter queue.** A database error gets two more tries five seconds apart through `frost.checks.retry`. After the third failure, or for a message that can't be read, the job is marked failed and the message goes to `frost.checks.dead` for a person to look at.
 - **Back-pressure.** The work queue and the retry queue each hold at most 10,000 messages and refuses new ones past that, which the API turns into a 503.
+
+## Forecast cache and autoscaling (Week 07)
+
+A garden with a location gets a 7-night forecast of lows, and the frost check can start from tonight's. Forecasts are cached in Valkey, which every API replica shares, and the number of replicas follows the load. Design and trade-offs: [ADR-013](docs/adr/0013-forecast-cache-and-autoscaling.md).
+
+```mermaid
+flowchart LR
+  B[Browser] -->|GET /api/gardens/:id/forecast| LB[lb: Caddy<br/>finds replicas every 2 s]
+  LB --> A1[api 1]
+  LB --> A2[api 2]
+  LB -.-> AN[api 3–6<br/>added under load]
+  A1 & A2 & AN -->|1. GET forecast:v1:lat:lon| V[(Valkey<br/>shared, 64 MB, LRU)]
+  A1 & A2 & AN -->|2. miss: one call per cell| E[egress proxy<br/>one host allowed]
+  E --> O[Open-Meteo]
+  A1 & A2 & AN -->|3. SET with a 15-min TTL| V
+  S[pnpm autoscale<br/>on the host] -->|CPU vs. reservation,<br/>docker compose --scale| AN
+```
+
+- **Cache-aside with a TTL.** A hit answers from Valkey with `X-Cache: HIT` in a few milliseconds; a miss asks the source, stores the answer for 15 minutes plus up to 10% jitter, and answers with `X-Cache: MISS`. `Server-Timing` shows the cache and source times in DevTools.
+- **One entry per place, not per garden.** Locations are rounded to 0.1° (about 11 km) in the browser, the API and the database, so neighbours share a cache entry and a precise address is never stored or sent anywhere.
+- **The cache is optional.** If Valkey is down, the API answers straight from the source with `X-Cache: BYPASS` and reconnects by itself. The health check reports it without taking replicas out of the load balancer.
+- **Least privilege.** The API's Valkey user can only get and set `forecast:*` keys. Valkey keeps nothing on disk and evicts the least recently used forecasts at 64 MB.
+- **Autoscaling.** Each replica reserves 0.5 CPU. `pnpm autoscale` checks every 5 s and uses the Kubernetes HPA's formula: target 50%, 2 to 6 replicas, at most doubling per step, and a 60 s window before scaling down so a short lull doesn't remove replicas a spike still needs.
+- **Two forecast sources.** `FORECAST_SOURCE=open-meteo` (the default; free for non-commercial use) or `simulated` (no network, a fixed 500 ms delay) for CI and offline demos.
+
+```sh
+pnpm autoscale                        # watch and scale the api service (Ctrl-C to stop)
+pnpm autoscale --once --dry-run       # one check, no changes
+sh scripts/spike.sh                   # k6 traffic spike on one garden's forecast (40 users, 60 s)
+```
 
 Gardens and plantings are relational, so they live in Postgres in third normal form. Each planting's journal is a history whose entries differ in shape, read as one unit, so it is one MongoDB document. Why, and what happens across the two: [ADR-011](docs/adr/0011-polyglot-persistence.md).
 
@@ -189,18 +223,22 @@ A `$jsonSchema` validator rejects any other shape. Indexes: `{ ownerId: 1, updat
 
 ## Repository layout
 
-| Path             | What it is                                             |
-| ---------------- | ------------------------------------------------------ |
-| `apps/web`       | React client                                           |
-| `apps/api`       | Hono API, SQL migrations, integration tests            |
-| `apps/worker`    | Background jobs: forecast pulls and frost checks (W06) |
-| `packages/core`  | Pure domain rules and zod schemas. No I/O              |
-| `infra/postgres` | First-run role setup for the database                  |
-| `infra/mongo`    | First-run users and the journal role for MongoDB       |
-| `infra/caddy`    | Edge config: the web app and the load balancer         |
-| `docs/adr`       | Architecture decision records                          |
-| `docs/qa`        | Manual QA steps and video run sheet, one file per week |
-| `scripts`        | `init-secrets.sh`, the QA scripts, `rolling-update.sh` |
+| Path               | What it is                                             |
+| ------------------ | ------------------------------------------------------ |
+| `apps/web`         | React client                                           |
+| `apps/api`         | Hono API, SQL migrations, integration tests            |
+| `apps/worker`      | Background jobs: forecast pulls and frost checks (W06) |
+| `packages/core`    | Pure domain rules and zod schemas. No I/O              |
+| `infra/postgres`   | First-run role setup for the database                  |
+| `infra/mongo`      | First-run users and the journal role for MongoDB       |
+| `infra/caddy`      | Edge config: the web app and the load balancer         |
+| `infra/valkey`     | Cache config: memory cap, no persistence, ACL file     |
+| `infra/egress`     | The egress proxy's one-host allowlist                  |
+| `tools/autoscaler` | `pnpm autoscale`: the replica autoscaler (W07)         |
+| `loadtest`         | k6 load test for the forecast endpoint (W07)           |
+| `docs/adr`         | Architecture decision records                          |
+| `docs/qa`          | Manual QA steps and video run sheet, one file per week |
+| `scripts`          | `init-secrets.sh`, the QA scripts, `rolling-update.sh` |
 
 ## Run it locally
 
@@ -213,8 +251,9 @@ pnpm install
 # 1. Generate DB passwords into ./secrets and create .env (both gitignored)
 sh scripts/init-secrets.sh
 
-# 2. Start Postgres, MongoDB and RabbitMQ for local dev (loopback ports 5433, 27018, 5673; UI on 15673)
-docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres mongo rabbitmq
+# 2. Start Postgres, MongoDB, RabbitMQ and Valkey for local dev
+#    (loopback ports 5433, 27018, 5673 with its UI on 15673, and 6380)
+docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres mongo rabbitmq valkey
 
 # 3. Create the tables, and the journal collection with its validator and indexes
 pnpm migrate
@@ -236,6 +275,7 @@ Open **http://localhost:5173**, not 127.0.0.1. The API checks the request Origin
 | `pnpm test:unit` | Unit tests only, no database needed                                      |
 | `pnpm test`      | Unit tests, then API and worker integration tests (needs the dev stack)  |
 | `pnpm build`     | Production builds of the API bundle and the web app                      |
+| `pnpm autoscale` | Scales the containerized `api` service with the load (see Week 07)       |
 
 ### Full stack in containers (what the server runs)
 
@@ -258,6 +298,12 @@ sh scripts/container-qa.sh            # Week 04 checks: images, users, endpoints
 sh scripts/lb-qa.sh                   # Week 03 checks: distribution, failover, isolation
 sh scripts/data-qa.sh                 # Week 05 checks: SQL and MongoDB CRUD, constraints, isolation
 sh scripts/mq-qa.sh                   # Week 06 checks: 202 timing, burst, worker stopped and restarted, dead letters
+sh scripts/cache-qa.sh                # Week 07 checks: miss then hit, TTL, cache user, Valkey down, egress proxy
+sh scripts/scale-qa.sh                # Week 07 checks: k6 spike, scale out, window, scale back in (needs Node 26)
+
+# Inspect the cache as the admin user
+docker compose exec valkey sh -c 'REDISCLI_AUTH="$(cat /run/secrets/valkey_admin_password)" \
+  valkey-cli --user ff_admin --no-auth-warning --scan --pattern "forecast:*"'
 
 # Ship a new version without dropping requests
 export FF_TAG=1.0.1 GIT_SHA=$(git rev-parse --short HEAD) && docker compose build
@@ -354,6 +400,27 @@ Steps and video timing are in [docs/qa/week-06.md](docs/qa/week-06.md). `sh scri
 | Another account gets 404; more than 20 checks a minute gets 429              | ✅ API test                                       |               |
 | Management UI: queue depth, consumers, message rates                         | yours to check                                    |               |
 | DevTools: 202 then the polling requests, clean console                       | yours to check                                    |               |
+
+## QA checklist (Week 07)
+
+Steps and video timing are in [docs/qa/week-07.md](docs/qa/week-07.md). `sh scripts/cache-qa.sh` and `sh scripts/scale-qa.sh` run the checks against a live stack; CI runs both on every pull request with the simulated source.
+
+| Check                                                                | Automated (Claude's runs, Dec 11)                   | Manual result |
+| -------------------------------------------------------------------- | --------------------------------------------------- | ------------- |
+| First request is a miss from the source; the second is a hit         | ✅ API test; `cache-qa.sh` 1a–1h                    |               |
+| A hit takes under 20 ms end to end                                   | `cache-qa.sh` 1i (CI)                               |               |
+| The key is the rounded cell, with a TTL of 900–990 s                 | ✅ API test; `cache-qa.sh` 2a–2b                    |               |
+| Gardens in the same cell share one entry                             | ✅ API test; `cache-qa.sh` 2d                       |               |
+| Ten requests at once make one source call                            | ✅ API test                                         |               |
+| The API's Valkey user can't touch other keys, `FLUSHALL` or `CONFIG` | ✅ API test; `cache-qa.sh` 3a–3e                    |               |
+| Valkey down: `X-Cache: BYPASS`, gardens still work, health shows it  | ✅ API test; `cache-qa.sh` 5a–5g                    |               |
+| Source down: 503 with a plain message; no location: 409              | ✅ API test                                         |               |
+| The API can reach only the forecast host                             | ✅ proxy refused another host; `cache-qa.sh` 6a–6c  |               |
+| Baseline 2 replicas; a k6 spike scales out past 2                    | `scale-qa.sh` 0a, 1b (CI)                           |               |
+| Under 1% failed requests while replicas join                         | `scale-qa.sh` 1a (k6 threshold, CI)                 |               |
+| Capacity held through the window, then back to 2                     | `scale-qa.sh` 2a–2b (CI); unit tests for the window |               |
+| Real Open-Meteo forecast through the proxy                           | yours to check                                      |               |
+| DevTools: 200s with `X-Cache`, forecast card on the garden page      | yours to check                                      |               |
 
 ## Conventions
 

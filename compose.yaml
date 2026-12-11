@@ -4,8 +4,10 @@
 #   edge  172.31.10.0/24  public tier. Only the load balancer, which publishes 127.0.0.1:8081
 #                         for Caddy on the host (and the Cloudflare Tunnel behind it).
 #   app   172.31.20.0/24  private tier, internal. The load balancer and the API replicas.
-#   data  172.31.30.0/24  data tier, internal. Postgres, MongoDB, RabbitMQ, the migrator,
-#                         the API and the worker.
+#   data  172.31.30.0/24  data tier, internal. Postgres, MongoDB, RabbitMQ, Valkey, the
+#                         migrator, the API and the worker.
+#   egress 172.31.40.0/24 the one way out to the internet: only the egress proxy is on it,
+#                         and it lets the API reach the forecast source and nothing else.
 # The load balancer is the only container on both a public and a private network. The API
 # publishes no port, so nothing outside Docker can reach a replica except through it.
 # Nothing listens on a public interface. Docker-published ports bypass UFW, so
@@ -46,6 +48,12 @@ secrets:
     file: ./secrets/rabbitmq_api_password
   rabbitmq_worker_password:
     file: ./secrets/rabbitmq_worker_password
+  valkey_users:
+    file: ./secrets/valkey_users.acl
+  valkey_admin_password:
+    file: ./secrets/valkey_admin_password
+  valkey_app_password:
+    file: ./secrets/valkey_app_password
 
 networks:
   edge:
@@ -67,6 +75,10 @@ networks:
       com.docker.network.bridge.gateway_mode_ipv4: isolated
     ipam:
       config: [{ subnet: 172.31.30.0/24 }]
+  # Not internal: this bridge has a route out. Only the egress proxy joins it (ADR-013).
+  egress:
+    ipam:
+      config: [{ subnet: 172.31.40.0/24 }]
 
 volumes:
   pgdata: {}
@@ -178,6 +190,62 @@ services:
       start_period: 20s
     stop_grace_period: 30s
 
+  # Forecast cache (ADR-013). Valkey, the open-source Redis fork. A cache only: no disk,
+  # a 64 MB cap with least-recently-used eviction, and named users from a secret ACL file.
+  valkey:
+    image: valkey/valkey:9-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    <<: *hardened
+    # The image's own valkey user, so the entrypoint never needs root to switch.
+    user: '999:1000'
+    command: ['valkey-server', '/etc/valkey/valkey.conf']
+    tmpfs: [/tmp, '/data:uid=999,gid=1000']
+    secrets:
+      - source: valkey_users
+        target: valkey_users.acl
+      - valkey_admin_password # for the health check and scripts/cache-qa.sh
+    volumes:
+      - ./infra/valkey/valkey.conf:/etc/valkey/valkey.conf:ro
+    networks: [data]
+    deploy:
+      resources:
+        # 64 MB of keys plus the server's own overhead.
+        limits: { cpus: '0.5', memory: 128M, pids: 100 }
+        reservations: { cpus: '0.05', memory: 32M }
+    restart: unless-stopped
+    healthcheck:
+      # The password goes in through the environment, not the command line, so it never
+      # shows in `ps`.
+      test:
+        [
+          'CMD-SHELL',
+          'REDISCLI_AUTH="$$(cat /run/secrets/valkey_admin_password)" valkey-cli --user ff_admin --no-auth-warning ping | grep -q PONG',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The API's only way to the internet (ADR-013). An allowlist forward proxy: HTTPS to
+  # api.open-meteo.com is let through, every other destination is refused. It's on the
+  # private app network, where the API can reach it, and on egress, which has a route out.
+  egress:
+    # Canonical's official Squid 6.13 image, pinned by digest.
+    image: ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029
+    <<: *hardened
+    # The image's proxy user, and Squid itself rather than the image's entrypoint, which
+    # needs root to write a certificate and tail log files this setup doesn't use.
+    user: '13:13'
+    entrypoint: ['/usr/sbin/squid']
+    command: ['-f', '/etc/squid/squid.conf', '-N']
+    volumes:
+      - ./infra/egress/squid.conf:/etc/squid/squid.conf:ro
+    tmpfs: [/tmp, /run, '/var/spool/squid:uid=13,gid=13', '/var/log/squid:uid=13,gid=13']
+    networks: [app, egress]
+    deploy:
+      resources:
+        limits: { cpus: '0.25', memory: 128M, pids: 100 }
+        reservations: { cpus: '0.05', memory: 32M }
+    restart: unless-stopped
+
   migrate:
     <<: [*api-image, *hardened]
     command: ['node', 'dist/db/migrate.js']
@@ -213,6 +281,9 @@ services:
       DB_NAME: firstfrost
       DB_USER: ff_app
       DB_PASSWORD_FILE: /run/secrets/db_app_password
+      # Connections per replica. Every replica and the worker share ff_app's limit of 60
+      # (infra/postgres/init/01-roles.sh), which allows 12 replicas during a rolling update.
+      DB_POOL_MAX: ${DB_POOL_MAX:-4}
       MONGO_HOST: mongo
       MONGO_PORT: 27017
       MONGO_DB: firstfrost
@@ -223,13 +294,25 @@ services:
       RABBITMQ_VHOST: /
       RABBITMQ_USER: ff_api
       RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_api_password
+      VALKEY_HOST: valkey
+      VALKEY_PORT: 6379
+      VALKEY_USER: ff_app
+      VALKEY_PASSWORD_FILE: /run/secrets/valkey_app_password
+      # Where nightly lows come from (ADR-013): open-meteo through the egress proxy, or
+      # simulated (no network, a fixed half-second delay) for CI and offline demos.
+      FORECAST_SOURCE: ${FORECAST_SOURCE:-open-meteo}
+      FORECAST_TTL_SECONDS: ${FORECAST_TTL_SECONDS:-900}
+      # Node 26's fetch sends HTTPS through this proxy when NODE_USE_ENV_PROXY is set.
+      NODE_USE_ENV_PROXY: 1
+      HTTPS_PROXY: http://egress:3128
+      NO_PROXY: postgres,mongo,rabbitmq,valkey
       # Required, no defaults: compose refuses to start if these aren't set in the shell or .env
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://firstfrost.app}
       COOKIE_SECURE: ${COOKIE_SECURE:?set COOKIE_SECURE=true for HTTPS}
       # The load balancer overwrites X-Forwarded-For with the address it saw, so this is
       # safe here. On the server, set cf-connecting-ip (the visitor, not the host Caddy).
       TRUST_PROXY_HEADER: ${TRUST_PROXY_HEADER:-x-forwarded-for}
-    secrets: [db_app_password, mongo_app_password, rabbitmq_api_password]
+    secrets: [db_app_password, mongo_app_password, rabbitmq_api_password, valkey_app_password]
     # No `ports`: the replicas are reachable only on the private app network.
     networks: [app, data]
     deploy:
@@ -237,9 +320,13 @@ services:
       # Half a core and 256 MB each. The reservation is what the server promises a replica
       # when it's busy; the limit is the most it may take. Argon2id is the heaviest thing
       # the API does (64 MiB per hash), so 256 MB leaves room for a few at once.
+      # The CPU reservation equals the limit (a "guaranteed" replica, in Kubernetes terms):
+      # the autoscaler measures each replica's CPU against its reservation, the way the
+      # Kubernetes HPA measures against a pod's request (ADR-013), and a replica that may
+      # burst past its reservation would read above 100%.
       resources:
         limits: { cpus: '0.5', memory: 256M, pids: 100 }
-        reservations: { cpus: '0.1', memory: 128M }
+        reservations: { cpus: '0.5', memory: 128M }
     depends_on:
       migrate: { condition: service_completed_successfully }
     # Docker starts a replica again if it crashes or is killed. (Compose does not replace a

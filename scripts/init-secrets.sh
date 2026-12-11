@@ -16,7 +16,8 @@ chmod 700 secrets
 
 for name in db_superuser_password db_migrator_password db_app_password \
   mongo_root_password mongo_migrator_password mongo_app_password \
-  rabbitmq_admin_password rabbitmq_api_password rabbitmq_worker_password; do
+  rabbitmq_admin_password rabbitmq_api_password rabbitmq_worker_password \
+  valkey_admin_password valkey_app_password; do
   if [ ! -s "secrets/$name" ]; then
     openssl rand -hex 24 > "secrets/$name"
     echo "created secrets/$name"
@@ -61,6 +62,24 @@ JSON
   echo "created secrets/rabbitmq_users.json"
 fi
 chmod 644 secrets/rabbitmq_users.json
+
+# Valkey users (ADR-013). Like RabbitMQ, Valkey reads its users from a file at boot, and the
+# file holds SHA-256 hashes of the passwords, never the passwords. Made once; delete it to
+# rebuild it after changing a password above, then restart valkey.
+valkey_hash() { tr -d '\n' < "secrets/$1" | openssl dgst -sha256 -r | cut -d' ' -f1; }
+if [ ! -s secrets/valkey_users.acl ]; then
+  # default: off, so nothing gets in without a name and a password.
+  # ff_app (the API): GET and SET on forecast:* keys, PING for the health check, and naming
+  #   its own connection. It can't list keys, flush, read config or run scripts.
+  # ff_admin: everything, for valkey-cli, the health check and scripts/cache-qa.sh.
+  cat > secrets/valkey_users.acl <<ACL
+user default off resetkeys resetchannels -@all
+user ff_app on #$(valkey_hash valkey_app_password) resetkeys resetchannels ~forecast:* -@all +get +set +ping +client|setname
+user ff_admin on #$(valkey_hash valkey_admin_password) ~* &* +@all
+ACL
+  echo "created secrets/valkey_users.acl"
+fi
+chmod 644 secrets/valkey_users.acl
 
 if [ ! -f .env ]; then
   cp .env.example .env

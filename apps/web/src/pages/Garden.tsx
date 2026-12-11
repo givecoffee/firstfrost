@@ -9,9 +9,10 @@ import {
   type Planting,
   type PlantingStatus,
 } from '@firstfrost/core'
-import { useCallback, useEffect, useState, type SubmitEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { ApiError, api } from '../api.ts'
 import { Link, navigate } from '../router.tsx'
+import { ForecastPanel } from './Forecast.tsx'
 import { fieldsOf, messageOf, useApi } from './useApi.ts'
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -21,6 +22,9 @@ export function GardenPage({ id }: { id: string }) {
   const load = useCallback(() => api.garden(id).then((r) => r.garden), [id])
   const [state, reload] = useApi(load)
   const [selected, setSelected] = useState<string | null>(null)
+  // Tonight's forecast low, handed from the forecast to the frost check. `at` makes a second
+  // press with the same low still count as new.
+  const [prefill, setPrefill] = useState<{ lowC: number; at: number } | null>(null)
 
   if (state.kind === 'loading') return <p className="muted">Loading…</p>
   if (state.kind === 'missing')
@@ -44,7 +48,12 @@ export function GardenPage({ id }: { id: string }) {
         <Plantings garden={garden} selected={selected} onSelect={setSelected} onChange={reload} />
         <DeleteGarden garden={garden} />
       </section>
-      <FrostCheckPanel garden={garden} />
+      <ForecastPanel
+        garden={garden}
+        onChange={reload}
+        onCheckTonight={(lowC) => setPrefill({ lowC, at: Date.now() })}
+      />
+      <FrostCheckPanel garden={garden} prefill={prefill} />
       <AddPlanting gardenId={garden.id} onAdded={reload} />
       {planting && <JournalPanel key={planting.id} planting={planting} />}
     </div>
@@ -151,7 +160,13 @@ const finished = (c: FrostCheck) => c.status === 'completed' || c.status === 'fa
  * and the panel polls its status until the worker has finished. Nothing here waits on the
  * work itself, so the page stays usable while the check runs.
  */
-function FrostCheckPanel({ garden }: { garden: Garden }) {
+function FrostCheckPanel({
+  garden,
+  prefill,
+}: {
+  garden: Garden
+  prefill: { lowC: number; at: number } | null
+}) {
   const load = useCallback(() => api.frostChecks(garden.id).then((r) => r.checks), [garden.id])
   const [recent, reload] = useApi(load)
   const [lowC, setLowC] = useState('-2')
@@ -159,6 +174,21 @@ function FrostCheckPanel({ garden }: { garden: Garden }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [stale, setStale] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+
+  // From the forecast's "Check plantings for tonight": fill in the low (while rendering, as
+  // React suggests for state that follows a prop) and bring the form into view. The person
+  // still presses the button.
+  const [applied, setApplied] = useState(prefill)
+  if (prefill !== applied) {
+    setApplied(prefill)
+    if (prefill) setLowC(String(prefill.lowC))
+  }
+  useEffect(() => {
+    if (!prefill) return
+    input.current?.focus()
+    input.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [prefill])
 
   // Poll the job while it's queued or processing.
   useEffect(() => {
@@ -208,14 +238,15 @@ function FrostCheckPanel({ garden }: { garden: Garden }) {
     <section className="card" aria-labelledby="frost-heading">
       <h2 id="frost-heading">Frost check</h2>
       <p className="muted">
-        Enter tonight's forecast low to see which growing plantings it would hurt. The check runs in
-        the background; you can keep using the page.
+        Enter a forecast low, or use tonight's from the forecast above, to see which growing
+        plantings it would hurt. The check runs in the background; you can keep using the page.
       </p>
       <form onSubmit={(e) => void submit(e)} noValidate>
         <div className="row">
           <div className="field">
             <label htmlFor="low-c">Forecast low (°C)</label>
             <input
+              ref={input}
               id="low-c"
               inputMode="decimal"
               value={lowC}

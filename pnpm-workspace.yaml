@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - tools/*
 
 # Exact versions on `pnpm add`; every new dependency needs a one-line reason in its PR.
 saveExact: true
