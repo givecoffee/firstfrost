@@ -57,7 +57,7 @@ export function authRoutes(deps: Deps) {
           .returning(['id', 'email', 'role'])
           .executeTakeFirstOrThrow()
       } catch (err) {
-        // Known trade-off: without email verification, this reveals that an account exists.
+        // Accepted trade-off until outbound email exists: this reveals that an account exists (ADR-008).
         if (isUniqueViolation(err))
           return fail(c, 409, 'An account with that email already exists.')
         throw err
