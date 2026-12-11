@@ -1,6 +1,6 @@
 # ADR-006: Kysely for queries, plain SQL for migrations
 
-Status: Accepted · 2026-12-06
+Status: Accepted
 
 ## Context
 

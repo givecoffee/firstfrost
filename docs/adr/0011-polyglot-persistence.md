@@ -1,6 +1,6 @@
 # ADR-011: Polyglot persistence: Postgres for gardens, MongoDB for planting journals
 
-Status: Accepted · 2026-12-11 · Closes #45
+Status: Accepted · Closes #45
 
 ## Context
 

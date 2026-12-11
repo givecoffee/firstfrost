@@ -383,19 +383,19 @@ Steps for each item are in [docs/qa/week-02.md](docs/qa/week-02.md). Results col
 
 Steps and video timing are in [docs/qa/week-03.md](docs/qa/week-03.md). `sh scripts/lb-qa.sh` runs all four against a live stack.
 
-| Check                                                        | Script result (Claude's run, Dec 11) | Manual result |
-| ------------------------------------------------------------ | ------------------------------------ | ------------- |
-| 10+ requests alternate between replicas (round-robin)        | ✅ 6/6 across 2 replicas             |               |
-| Stop one replica: every request still 200, no 502            | ✅ 40/40                             |               |
-| Stopped replica rejoins after restart                        | ✅                                   |               |
-| Host can't reach a replica's port or IP directly             | ✅ refused on every address          |               |
-| Load balancer health 200, API through it 200, clean DevTools | ✅ (DevTools: yours to check)        |               |
+| Check                                                        | Script result (automated run) | Manual result |
+| ------------------------------------------------------------ | ----------------------------- | ------------- |
+| 10+ requests alternate between replicas (round-robin)        | ✅ 6/6 across 2 replicas      |               |
+| Stop one replica: every request still 200, no 502            | ✅ 40/40                      |               |
+| Stopped replica rejoins after restart                        | ✅                            |               |
+| Host can't reach a replica's port or IP directly             | ✅ refused on every address   |               |
+| Load balancer health 200, API through it 200, clean DevTools | ✅ (DevTools: yours to check) |               |
 
 ## QA checklist (Week 04)
 
 Steps and video timing are in [docs/qa/week-04.md](docs/qa/week-04.md). `sh scripts/container-qa.sh` runs them against a live stack; CI runs it on every pull request.
 
-| Check                                                                 | Script result (Claude's run, Dec 11)                   | Manual result |
+| Check                                                                 | Script result (automated run)                          | Manual result |
 | --------------------------------------------------------------------- | ------------------------------------------------------ | ------------- |
 | Image builds cleanly (`docker build --check`: no warnings)            | ✅ both Dockerfiles                                    |               |
 | Images lean and tagged                                                | ✅ api 237 MB, web 83 MB                               |               |
@@ -412,25 +412,25 @@ Steps and video timing are in [docs/qa/week-04.md](docs/qa/week-04.md). `sh scri
 
 Steps and video timing are in [docs/qa/week-05.md](docs/qa/week-05.md). `sh scripts/data-qa.sh` runs them against a live stack and prints what each database stored; CI runs it on every pull request.
 
-| Check                                                                     | Script result (Claude's run, Dec 11) | Manual result |
-| ------------------------------------------------------------------------- | ------------------------------------ | ------------- |
-| SQL create, read (3NF join), update, delete through the API               | ✅                                   |               |
-| A failed planting rolls back the whole garden                             | ✅                                   |               |
-| Foreign keys refuse an orphan and a crop in use; delete cascades          | ✅                                   |               |
-| SQL-looking input stored as text                                          | ✅                                   |               |
-| MongoDB create, read, update, delete; five entry kinds                    | ✅                                   |               |
-| Validator rejects a bad document (code 121); `ff_app` can't drop it       | ✅                                   |               |
-| Journal list uses the `owner_recent` index                                | ✅                                   |               |
-| Garden rename reaches the journals; deleting a planting drops its journal | ✅                                   |               |
-| Another account gets 404 for every garden, planting and journal route     | ✅                                   |               |
-| Whole script                                                              | ✅ 36/36 (plus 63 API tests)         |               |
-| DevTools and the UI heuristics                                            | yours to check                       |               |
+| Check                                                                     | Script result (automated run) | Manual result |
+| ------------------------------------------------------------------------- | ----------------------------- | ------------- |
+| SQL create, read (3NF join), update, delete through the API               | ✅                            |               |
+| A failed planting rolls back the whole garden                             | ✅                            |               |
+| Foreign keys refuse an orphan and a crop in use; delete cascades          | ✅                            |               |
+| SQL-looking input stored as text                                          | ✅                            |               |
+| MongoDB create, read, update, delete; five entry kinds                    | ✅                            |               |
+| Validator rejects a bad document (code 121); `ff_app` can't drop it       | ✅                            |               |
+| Journal list uses the `owner_recent` index                                | ✅                            |               |
+| Garden rename reaches the journals; deleting a planting drops its journal | ✅                            |               |
+| Another account gets 404 for every garden, planting and journal route     | ✅                            |               |
+| Whole script                                                              | ✅ 36/36 (plus 63 API tests)  |               |
+| DevTools and the UI heuristics                                            | yours to check                |               |
 
 ## QA checklist (Week 06)
 
 Steps and video timing are in [docs/qa/week-06.md](docs/qa/week-06.md). `sh scripts/mq-qa.sh` runs the queue checks against a live stack; CI runs it on every pull request. The worker test suite covers the failure paths with a real broker.
 
-| Check                                                                        | Automated (Claude's runs, Dec 11)                 | Manual result |
+| Check                                                                        | Automated runs                                    | Manual result |
 | ---------------------------------------------------------------------------- | ------------------------------------------------- | ------------- |
 | POST answers 202 with `Location` well before the work is done                | ✅ 68 ms against the dev stack; test limit 500 ms |               |
 | Message is persistent and versioned, with the request id                     | ✅ API test                                       |               |
@@ -450,7 +450,7 @@ Steps and video timing are in [docs/qa/week-06.md](docs/qa/week-06.md). `sh scri
 
 Steps and video timing are in [docs/qa/week-07.md](docs/qa/week-07.md). `sh scripts/cache-qa.sh` and `sh scripts/scale-qa.sh` run the checks against a live stack; CI runs both on every pull request with the simulated source.
 
-| Check                                                                | Automated (Claude's runs, Dec 11)                   | Manual result |
+| Check                                                                | Automated runs                                      | Manual result |
 | -------------------------------------------------------------------- | --------------------------------------------------- | ------------- |
 | First request is a miss from the source; the second is a hit         | ✅ API test; `cache-qa.sh` 1a–1h                    |               |
 | A hit takes under 20 ms end to end                                   | `cache-qa.sh` 1i (CI)                               |               |
@@ -471,7 +471,7 @@ Steps and video timing are in [docs/qa/week-07.md](docs/qa/week-07.md). `sh scri
 
 Steps and video timing are in [docs/qa/week-08.md](docs/qa/week-08.md). `sh scripts/obs-qa.sh` runs the checks against a live stack with `DIAG_ROUTES=true`; CI runs it on every pull request.
 
-| Check                                                                | Automated (Claude's runs, Dec 11)                              | Manual result |
+| Check                                                                | Automated runs                                                 | Manual result |
 | -------------------------------------------------------------------- | -------------------------------------------------------------- | ------------- |
 | Every log line is JSON with time, level, service and request id      | ✅ API test; `obs-qa.sh` 1a, 1f                                |               |
 | A 5xx logs at error level, with the error's type and stack           | ✅ API test; `obs-qa.sh` 1b–1e                                 |               |

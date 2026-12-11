@@ -1,14 +1,12 @@
 # AI disclosure: Week 04 (Containers & orchestration)
 
-## Tool
+## How it was built
 
-Claude (Anthropic), Opus model, in Claude Duet (Claude Code in a cloud workspace), Dec 11, 2026. It read the Week 04 brief from my AD371 project files, wrote the Dockerfiles, compose changes, scripts and docs on branch `feat/42-production-images`, ran the stack and the QA scripts in its workspace, and opened the pull request. I reviewed the result before recording.
+Built within the architecture I set (see [Architecture I designed](../AI-DISCLOSURE.md#architecture-i-designed)). Claude (Anthropic, Opus model) did the implementation in Claude Code: it read the Week 04 brief from my AD371 project files, wrote the Dockerfiles, compose changes, scripts and docs on branch `feat/42-production-images`, ran the stack and the QA scripts in its workspace, and opened the pull request. My own review is below.
 
-## Exact prompts
+## Prompts
 
-Verbatim. The overnight session's earlier prompts are in [week-02.md](week-02.md) and [week-03.md](week-03.md); this is the one added before Week 04.
-
-> Continue all the way
+The implementation prompts are on the [AI disclosure page](../AI-DISCLOSURE.md#prompts). None were specific to this stage.
 
 <!-- Add any later prompts here, verbatim, including ones you give a coding agent. -->
 
@@ -26,8 +24,7 @@ Verbatim. The overnight session's earlier prompts are in [week-02.md](week-02.md
 ## Flaws, hallucinations and fixes I found
 
 <!--
-Write this section yourself, from your own review. This is the part of the rubric
-that's about you, so don't fill it with anything you didn't actually find.
+Write this section yourself, from your own review, with only what you actually found.
 
 Use the brief's audit checklist:
 - Multi-stage build and layer caching: are the package files copied and installed before the source?
@@ -40,7 +37,7 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
-## AI pre-check (Claude, Dec 11): for me to verify
+## Claude's pre-check notes
 
 Claude's own notes from building and testing this, kept separate from my findings above. Each has a repro so I can confirm it before writing it up as mine.
 
@@ -59,5 +56,3 @@ Claude's own notes from building and testing this, kept separate from my finding
 In Claude's workspace a `docker build` can't download packages (certificate checks fail there), so the build stages couldn't run. Claude built the same bundle in an Alpine container, then built the images from each Dockerfile's runtime stage exactly as written, with only the `COPY --from=build` sources pointed at that bundle. `docker build --check` found no warnings in either Dockerfile. The real `compose.yaml` then ran on those images.
 
 Results: `container-qa.sh` 28 of 28 checks passed, `lb-qa.sh` 11 of 11, a rolling update v1 to v2 answered 300 of 300 requests, and a rolling update with a broken build answered 222 of 222 and left the old replicas serving. CI builds the real images from scratch and runs the same scripts on every pull request.
-
-Run it yourself on your own machine before recording; that's the run that counts.

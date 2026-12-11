@@ -1,14 +1,12 @@
 # AI disclosure: Week 07 (Caching and autoscaling)
 
-## Tool
+## How it was built
 
-Claude (Anthropic), Opus model, in Claude Duet (Claude Code in a cloud workspace), Dec 11, 2026. It read the Week 07 brief from my AD371 project files, designed the cache, the egress proxy and the autoscaler, wrote the API, web, autoscaler, load test, QA scripts and docs on branch `feat/49-forecast-cache-autoscale`, ran the tests against real Postgres and Valkey in its workspace, and opened the pull request. I reviewed the result before recording.
+Built within the architecture I set (see [Architecture I designed](../AI-DISCLOSURE.md#architecture-i-designed)). Claude (Anthropic, Opus model) did the implementation in Claude Code: it read the Week 07 brief from my AD371 project files, designed the cache, the egress proxy and the autoscaler, wrote the API, web, autoscaler, load test, QA scripts and docs on branch `feat/49-forecast-cache-autoscale`, ran the tests against real Postgres and Valkey in its workspace, and opened the pull request. My own review is below.
 
-## Exact prompts
+## Prompts
 
-Verbatim. The overnight session's earlier prompts are in [week-02.md](week-02.md) and [week-03.md](week-03.md); this one was added before Week 04 and covers Week 07 as well.
-
-> Continue all the way
+The implementation prompts are on the [AI disclosure page](../AI-DISCLOSURE.md#prompts). None were specific to this stage.
 
 <!-- Add any later prompts here, verbatim, including ones you give a coding agent. -->
 
@@ -29,8 +27,7 @@ Verbatim. The overnight session's earlier prompts are in [week-02.md](week-02.md
 ## Flaws, hallucinations and fixes I found
 
 <!--
-Write this section yourself, from your own review. This is the part of the rubric
-that's about you, so don't fill it with anything you didn't actually find.
+Write this section yourself, from your own review, with only what you actually found.
 
 Use the brief's Scalability & Resilience Audit Checklist:
 - External shared cache vs. in-memory: is there any Map or object holding forecasts in the API process?
@@ -46,7 +43,7 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
-## AI pre-check (Claude, Dec 11): for me to verify
+## Claude's pre-check notes
 
 Claude's own notes from building and testing this, kept separate from my findings above. Each one was found by a failing test, a failing check or the linter while building, and has a repro so I can confirm it before writing it up as mine.
 

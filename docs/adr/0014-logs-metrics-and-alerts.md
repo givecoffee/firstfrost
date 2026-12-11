@@ -1,6 +1,6 @@
 # ADR-014: JSON logs, Prometheus metrics, and alerts on symptoms
 
-Status: Accepted · 2026-12-11 · Closes #51
+Status: Accepted · Closes #51
 
 ## Context
 

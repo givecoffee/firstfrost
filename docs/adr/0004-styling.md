@@ -1,6 +1,6 @@
 # ADR-004: Styling with Tailwind v4 on tokens, CSS Modules later
 
-Status: Accepted · 2026-12-03 · Amended 2026-12-09 (sequencing note)
+Status: Accepted · Amended (sequencing note)
 
 ## Decision
 
@@ -9,7 +9,7 @@ Status: Accepted · 2026-12-03 · Amended 2026-12-09 (sequencing note)
 - Utility classes only inside shared UI components, never in feature or screen code.
 - In v0.5, migrate to CSS Modules + modern CSS with FirstFrost's own design system, one component at a time.
 
-## Amendment 2026-12-09: sequencing for Week 02
+## Amendment: sequencing for Week 02
 
 The `w02-auth` slice (AD371 Week 02, Auth + RBAC) ships with **plain CSS** (`apps/web/src/styles/tokens.css` + `app.css`) and a **small hand-written router** (`apps/web/src/router.tsx`).
 
