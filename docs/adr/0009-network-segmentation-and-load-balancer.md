@@ -27,7 +27,7 @@ The Week 03 brief asks for a public subnet and a private subnet, with a load bal
 
 - **Discovery:** Caddy's `dynamic a` upstream asks Docker's DNS for every `api` replica every 2 seconds. Scaling to 3 replicas needed no config change (tested).
 - **Policy:** round-robin. Sessions live in Postgres (ADR-005), so any replica can serve any request and nothing needs sticky sessions.
-- **Failover:** `lb_retries 2` within `lb_try_duration 5s`, 1-second dial timeout, and passive health (one failed dial or 5xx benches a replica for 10 s). Caddy retries only requests that never reached a replica, so a POST is never sent twice.
+- **Failover:** retry every 100 ms for up to `lb_try_duration 5s` (first `lb_retries 2`; ADR-010 removed the cap after a rollout test), 1-second dial timeout, and passive health (one failed dial or 5xx benches a replica for 10 s). Caddy retries only requests that never reached a replica, so a POST is never sent twice.
 - **Why passive, not active, health checks:** stopping a container removes it from Docker's DNS within the 2-second refresh, and a dial to a dead address fails in well under the retry window. The QA run showed 40 of 40 and 60 of 60 requests answered 200 while a replica was stopped or killed. Active checks would add traffic for no measured gain at this size.
 - **Why Caddy:** it's already the host's reverse proxy, so there's one proxy language to learn, and its Docker image is small. Nginx and HAProxy can both follow Docker's DNS, but each would add a second proxy config language to the project for the same result.
 
