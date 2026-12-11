@@ -17,11 +17,17 @@ export function createApp(deps: Deps) {
 
   // Correlation id on every request and every log line, from the first request on.
   app.use('*', requestId({ headerName: 'X-Request-Id' }))
+  // Which replica answered. Set before next() so even errors and 404s carry it.
+  app.use('*', async (c, next) => {
+    c.header('X-Instance', deps.config.instanceId)
+    await next()
+  })
   app.use('*', async (c, next) => {
     const started = performance.now()
     await next()
     logger.info({
       requestId: c.get('requestId'),
+      instance: deps.config.instanceId,
       method: c.req.method,
       path: c.req.path,
       status: c.res.status,
@@ -47,6 +53,7 @@ export function createApp(deps: Deps) {
       status,
       service: 'api',
       version: VERSION,
+      instance: deps.config.instanceId,
       time: new Date().toISOString(),
     })
     try {

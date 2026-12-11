@@ -38,6 +38,7 @@ const config: Config = {
   appOrigin: 'http://localhost:5173',
   cookieSecure: false,
   trustProxyHeader: 'x-test-ip', // lets each test act as its own client for rate limiting
+  instanceId: 'api-test-1',
   logLevel: 'silent',
 }
 
@@ -410,6 +411,15 @@ describe('health and headers', () => {
   it('tags every response with a request id', async () => {
     const { res } = await call('GET', '/api/auth/session')
     expect(res.headers.get('x-request-id')).toBeTruthy()
+  })
+
+  it('says which replica answered, in the header and in healthz', async () => {
+    const health = await call('GET', '/api/healthz')
+    expect(health.res.headers.get('x-instance')).toBe('api-test-1')
+    expect(healthResponse.parse(health.json).instance).toBe('api-test-1')
+    // Even a 404 carries it, so a failover test can tell which replica refused.
+    const missing = await call('GET', '/api/nope')
+    expect(missing.res.headers.get('x-instance')).toBe('api-test-1')
   })
 
   it('sends security headers and no-store on API responses', async () => {

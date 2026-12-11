@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { logLevel } from '@firstfrost/core'
 import { z } from 'zod'
 
@@ -40,6 +41,15 @@ const ConfigSchema = z.object({
    * Never trust this header unless every request really comes through that proxy.
    */
   trustProxyHeader: z.string(),
+  /**
+   * Which replica answered, sent as X-Instance and in /api/healthz. Behind the load
+   * balancer this is how you see the traffic spread. Defaults to the container's
+   * hostname (its short random id), which says nothing about the host or the network.
+   */
+  instanceId: z
+    .string()
+    .trim()
+    .min(1, 'INSTANCE_ID must not be empty (unset it to use the hostname)'),
   logLevel: logLevel.default('info'),
 })
 
@@ -63,6 +73,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appOrigin: env.APP_ORIGIN,
     cookieSecure: bool(env.COOKIE_SECURE),
     trustProxyHeader: (env.TRUST_PROXY_HEADER ?? '').toLowerCase(),
+    instanceId: env.INSTANCE_ID ?? hostname(),
     logLevel: env.LOG_LEVEL,
   })
   if (!result.success) {

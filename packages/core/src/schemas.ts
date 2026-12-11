@@ -7,6 +7,8 @@ export const healthResponse = z.object({
   status: z.enum(['ok', 'unavailable']),
   service: z.string(),
   version: z.string(),
+  /** Which API replica answered. Lets a client (or a QA script) see the load balancer at work. */
+  instance: z.string(),
   /** UTC instant, ISO 8601. Time zones are a display concern. */
   time: z.iso.datetime(),
 })
