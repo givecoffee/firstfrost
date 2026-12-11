@@ -1,0 +1,59 @@
+# FirstFrost load balancer. The only container on both the public (edge) and private
+# (app) networks. See docs/adr/0009-network-segmentation-and-load-balancer.md.
+{
+	# No admin API: config only changes by redeploying this file.
+	admin off
+	# TLS ends at Cloudflare and the host Caddy, so this hop is plain HTTP on a private bridge.
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	# The LB's own health, for its container health check. Doesn't touch a replica.
+	handle /lb/healthz {
+		log_skip
+		respond "ok" 200
+	}
+
+	handle {
+		reverse_proxy {
+			# Service discovery: ask Docker's DNS for every replica of the `api`
+			# service. Scaling up or down needs no config change and no static IPs.
+			dynamic a {
+				name api
+				port 8080
+				refresh 2s
+				dial_timeout 1s
+			}
+
+			lb_policy round_robin
+
+			# Failover. If a replica can't be reached, try the next one inside 5s
+			# instead of handing the visitor a 502. Caddy only retries requests that
+			# never reached a replica, so a POST is never sent twice.
+			lb_retries 2
+			lb_try_duration 5s
+			lb_try_interval 100ms
+
+			# Passive health: a replica that fails a dial, or answers 5xx, sits out for 10s.
+			fail_duration 10s
+			max_fails 1
+			unhealthy_status 5xx
+
+			transport http {
+				dial_timeout 1s
+				response_header_timeout 15s
+			}
+
+			# The API is only reachable through this proxy, so it can trust what this
+			# proxy says about the client. Caddy replaces any X-Forwarded-For the
+			# client sent with the address it actually saw.
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
