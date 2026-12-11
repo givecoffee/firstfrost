@@ -2,7 +2,7 @@
 
 ## How it was built
 
-The design source for this part is my FirstFrost documents: ADR-007 (Valkey to cache weather lookups) and the rootzone project context (location kept coarse, never exact coordinates), with Open-Meteo as the forecast source. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/49-forecast-cache-autoscale`, ran the tests against real Postgres and Valkey in its workspace, and opened the pull request.
+The design source for this part is my FirstFrost documents: ADR-007 (Valkey to cache weather lookups) and the rootzone project context (location kept coarse, never exact coordinates), with Open-Meteo as the forecast source, as in my [prototype](https://github.com/givecoffee/ff-prototype). The prototype's frost states, shown by icon, label and color together, are why the forecast marks frost nights in words and colour both. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/49-forecast-cache-autoscale`, ran the tests against real Postgres and Valkey in its workspace, and opened the pull request.
 
 Claude proposed these and I reviewed and kept them ([ADR-013](../adr/0013-forecast-cache-and-autoscaling.md)): cache-aside with a 900-second TTL and jitter, rounding locations to 0.1°, single flight, failing open when Valkey is down, the Squid egress allowlist, and the Compose autoscaler (2 to 6 replicas, 50% CPU target). The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild it, see [Prompt 6](../REBUILD-PROMPTS.md#prompt-6) in the rebuild prompts or the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#forecast-cache-and-autoscaling). My own review is below.
 

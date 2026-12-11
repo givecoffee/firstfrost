@@ -496,6 +496,6 @@ Steps are in [docs/qa/logs-metrics-and-alerts.md](docs/qa/logs-metrics-and-alert
 
 ## AI disclosure
 
-FirstFrost's architecture is mine, from my design documents. Claude helped implement it, and I review what it produces. Which calls came from my documents and which Claude proposed is in [docs/AI-DISCLOSURE.md](docs/AI-DISCLOSURE.md).
+FirstFrost's architecture is mine, from my design documents and my earlier [prototype](https://github.com/givecoffee/ff-prototype) and [MVP](https://github.com/givecoffee/firstfrostmvp) repos. Claude helped implement it, and I review what it produces. Which calls came from my documents and which Claude proposed is in [docs/AI-DISCLOSURE.md](docs/AI-DISCLOSURE.md).
 
 To rebuild FirstFrost from scratch, see the [rebuild prompts](docs/REBUILD-PROMPTS.md), one standalone prompt per feature, or the step-by-step [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/).
