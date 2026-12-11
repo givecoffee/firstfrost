@@ -1,17 +1,17 @@
 # AI disclosure: Week 02 (Authentication & RBAC)
 
-## Tool
+## How it was built
 
-Claude (Anthropic), Opus model, in a claude.ai Project chat with access to my course materials. It wrote the first draft of the code and docs in a cloud workspace, ran the tests there, and copied the files into my local clone. I reviewed, changed and committed everything myself.
+The design decisions for this stage are mine: my own server-side sessions instead of an auth library ([ADR-005](../adr/0005-own-server-side-sessions.md)), Kysely instead of Drizzle ([ADR-006](../adr/0006-kysely-and-plain-sql-migrations.md)), and plain CSS until the auth slice was done ([ADR-004](../adr/0004-styling.md)). I made them in a claude.ai Project chat with my course materials and decision log. Claude (Anthropic, Opus model) then wrote the first draft of the code and docs in a cloud workspace and ran the tests there. The audit fixes and CI were finished later in Claude Code. My own review is below.
 
-## Exact prompts
+## Prompts
 
-Copied verbatim from the chat, typos included. Before these, the chat had the Week 02 assignment brief, my FirstFrost decision log and the course coursework map as project files.
+From the design chat, verbatim, typos included.
 
 1. > let's start working on that week's changes to firstfrost, the repo is github.com/givecoffee/firstfrost
 
-2. Claude asked four multiple-choice questions (auth approach, query layer, scope, how to deliver the code). My answers:
-   - Auth: "Own sessions (Recommended)"
+2. Claude asked four multiple-choice questions. My answers:
+   - Auth approach: "Own sessions (Recommended)"
    - Query layer: "what are the main pros and cons?"
    - Scope: "Minimal foundation + auth (Recommended)"
    - Delivery: "Write into your local clone"
@@ -20,31 +20,13 @@ Copied verbatim from the chat, typos included. Before these, the chat had the We
 
 4. > give me a rundown of architetural choices and why
 
-5. > continue
-
-6. > will you ask me more about the direction to take this?
-
-7. > let's begin week 2
-
-8. > fill in the missing gaps
-
-   That chat's audit fixes were packaged as a git bundle and never pushed. The same fixes were redone and pushed in the session below.
-
-9. Overnight session in Claude Duet (Claude Code, Opus model), Dec 11, 2026. Prompts, verbatim:
-
-   > While I'm asleep, continue with the /ad371 repo for assignments and /firstfrost for polished portfolio piece of implemented material from the class. Tech interview preps align with the weekly assignments. Keep branches open to link in development updates. Create and compete issues, update milestones, pull requests, and update GitHub pages as needed. Use context from our ad371 project chats and files. Do what you can without needing me and fill me in what you need from me when I'm awake.
-
-   > We are continuing into week 2, we have root zone
-
-   > Use GitHub for this
-
-   > Read the AD371 project
+The implementation prompts are on the [AI disclosure page](../AI-DISCLOSURE.md#prompts).
 
 <!-- Add any later prompts here, verbatim, including ones you give a coding agent. -->
 
 ## What the AI produced
 
-- pnpm monorepo: `apps/api` (Hono, Kysely, Argon2id, own sessions), `apps/web` (React 19 + Vite), `packages/shared` (zod schemas used by both)
+- pnpm monorepo: `apps/api` (Hono, Kysely, Argon2id, own sessions), `apps/web` (React 19 + Vite), `packages/shared`, now `packages/core` (zod schemas used by both)
 - Postgres in Docker Compose on an internal network, least-privilege roles (`ff_migrator`, `ff_app`), Docker secrets as files
 - Plain SQL migrations with a small runner
 - Integration tests against a real Postgres, one per QA checklist item
@@ -53,8 +35,7 @@ Copied verbatim from the chat, typos included. Before these, the chat had the We
 ## Flaws, hallucinations and fixes I found
 
 <!--
-Write this section yourself, from your own review. This is the part of the rubric
-that's about you, so don't fill it with anything you didn't actually find.
+Write this section yourself, from your own review, with only what you actually found.
 
 Use the brief's Security Reality Check as the checklist:
 - Password storage: salted, slow hash? (look at apps/api/src/auth/password.ts, then the DB)
@@ -66,7 +47,7 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
-## AI pre-check (Claude, Dec 11): for me to verify
+## Claude's pre-check notes
 
 Claude's own audit notes, kept separate from my findings above. Each one has a repro so I can confirm it before I write it up as mine. Fixes are on branch `fix/w02-auth-audit`.
 

@@ -1,6 +1,6 @@
 # Week 06 QA script and video run sheet
 
-Target length 5:00–7:00 (the rubric's hard window), webcam and screen both visible. Before recording: Docker running, two terminals at the repo root, the app open in Chrome or Firefox with DevTools on the **Network** tab, and the RabbitMQ management UI in a second browser tab. The timestamps match the brief's submission template.
+Target length 5:00–7:00, webcam and screen both visible. Before recording: Docker running, two terminals at the repo root, the app open in Chrome or Firefox with DevTools on the **Network** tab, and the RabbitMQ management UI in a second browser tab. The timestamps match the brief's submission template.
 
 `sh scripts/mq-qa.sh` runs checks 1–4 below in one go against the full stack and prints PASS or FAIL for each, with the queue depths and the worker log. Run it once before recording; on camera, do the steps by hand so the viewer sees each one happen.
 

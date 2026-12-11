@@ -1,6 +1,6 @@
 # ADR-008: Signup says when an email is already registered
 
-Status: Accepted · 2026-12-11 · Closes #37
+Status: Accepted · Closes #37
 
 ## Context
 

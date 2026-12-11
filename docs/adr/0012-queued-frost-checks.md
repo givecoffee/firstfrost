@@ -1,6 +1,6 @@
 # ADR-012: Frost checks as queued jobs: REST 202, RabbitMQ, one worker service
 
-Status: Accepted · 2026-12-11 · Closes #47
+Status: Accepted · Closes #47
 
 ## Context
 

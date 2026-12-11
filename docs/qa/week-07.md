@@ -40,7 +40,7 @@ FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
 ## 1:30 – 3:15 · Cache-aside: hit vs. miss, and Valkey
 
 - In the browser, open the garden. In DevTools, click the `forecast` request: **Response Headers** shows `X-Cache: MISS` and `Server-Timing` with the source's time (hundreds of ms). The **Timing** tab shows the wait.
-- Reload: `X-Cache: HIT`, a few milliseconds. Say the two numbers out loud. The rubric's bar is under 20 ms for a hit.
+- Reload: `X-Cache: HIT`, a few milliseconds. Say the two numbers out loud. The target is under 20 ms for a hit.
 - In terminal C, the same with curl (cookie from DevTools → Application → Cookies):
 
   ```sh

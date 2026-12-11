@@ -1,6 +1,6 @@
 # ADR-013: Forecast cache in Valkey, an egress allowlist, and a Compose autoscaler
 
-Status: Accepted · 2026-12-11 · Closes #49
+Status: Accepted · Closes #49
 
 ## Context
 

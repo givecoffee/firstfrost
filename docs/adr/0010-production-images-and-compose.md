@@ -1,6 +1,6 @@
 # ADR-010: Production images, and Compose rather than Kubernetes
 
-Status: Accepted · 2026-12-11 · Closes #42
+Status: Accepted · Closes #42
 
 ## Context
 

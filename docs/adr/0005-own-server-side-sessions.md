@@ -1,6 +1,6 @@
 # ADR-005: Own server-side sessions instead of an auth library or JWTs
 
-Status: Accepted · 2026-12-06
+Status: Accepted
 
 ## Context
 

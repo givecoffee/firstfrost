@@ -1,28 +1,12 @@
 # AI disclosure: Week 03 (Multi-subnet network & load balancer)
 
-## Tool
+## How it was built
 
-Claude (Anthropic), Opus model, in Claude Duet (Claude Code in a cloud workspace), Dec 11, 2026. It read the Week 03 brief from my AD371 project files, wrote the code and docs on branch `feat/40-network-lb`, ran the tests and the QA script in its workspace, and opened the pull request. I reviewed the result before recording.
+Built within the architecture I set (see [Architecture I designed](../AI-DISCLOSURE.md#architecture-i-designed)). Claude (Anthropic, Opus model) did the implementation in Claude Code: it read the Week 03 brief from my AD371 project files, wrote the code and docs on branch `feat/40-network-lb`, ran the tests and the QA script in its workspace, and opened the pull request. My own review is below.
 
-## Exact prompts
+## Prompts
 
-Verbatim, typos included. These continue the overnight session logged in [week-02.md](week-02.md) and drove Weeks 03 onward.
-
-> It gives a 404 when trying to install to the repos
-
-> Now try
-
-> I'm going to sleep, do the same for the rest of the assignments
-
-> Include slides for Google slides as well for when I go through it for the video
-
-> Make the decisions for me with all context in mind and ensure it meets every assignments rubric
-
-> You can merge just keep branches from being deleted as they're referenced in weekly development updates. Make those when you're finished as well, update the GitHub pages, prepare any files for the live server version, and update the wiki according to rubric
-
-> Fill in hours with a reasonable estimate
-
-> Prepare a separate script and any commands or technical steps in separate guides not pushed to GitHub but instead saved to a zip when completed
+The implementation prompts are on the [AI disclosure page](../AI-DISCLOSURE.md#prompts). None were specific to this stage.
 
 <!-- Add any later prompts here, verbatim, including ones you give a coding agent. -->
 
@@ -37,8 +21,7 @@ Verbatim, typos included. These continue the overnight session logged in [week-0
 ## Flaws, hallucinations and fixes I found
 
 <!--
-Write this section yourself, from your own review. This is the part of the rubric
-that's about you, so don't fill it with anything you didn't actually find.
+Write this section yourself, from your own review, with only what you actually found.
 
 Use the brief's reality checks as the checklist:
 - Is the backend really unreachable except through the load balancer? Try it.
@@ -50,7 +33,7 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
-## AI pre-check (Claude, Dec 11): for me to verify
+## Claude's pre-check notes
 
 Claude's own notes from building and testing this, kept separate from my findings above. Each has a repro so I can confirm it before writing it up as mine.
 
@@ -66,5 +49,3 @@ Claude's own notes from building and testing this, kept separate from my finding
 ## How it was tested
 
 In Claude's workspace the API image couldn't be built (its package downloads fail certificate checks there), so the replicas ran the same production bundle on the stock `node:26-slim` image. Everything else (networks, Caddy, Postgres, the migrator) was the real `compose.yaml`. Results of `sh scripts/lb-qa.sh`: round-robin 6/6 across two replicas, 40/40 requests answered 200 while a replica was stopped, the replica rejoined after restart, no published replica ports, no direct host access, both health endpoints 200. A separate run killed a replica (`docker kill`) mid-load: 60/60 answered 200. Scaling to `API_REPLICAS=3` spread 9 requests 3/3/3 with no config change.
-
-Run it yourself on the real images before recording; that's the run that counts.

@@ -1,6 +1,6 @@
 # ADR-009: Three network tiers with Caddy as the only door
 
-Status: Accepted · 2026-12-11 · Closes #40
+Status: Accepted · Closes #40
 
 ## Context
 

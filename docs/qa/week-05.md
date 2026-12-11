@@ -1,6 +1,6 @@
 # Week 05 QA script and video run sheet
 
-Target length 5:00–7:00 (the rubric's hard window), webcam and screen both visible. Before recording: Docker running, one terminal at the repo root, a database GUI or two CLI tabs (`psql` and `mongosh`), and the app open in Chrome or Firefox with DevTools on the **Network** tab. The timestamps match the brief's submission template.
+Target length 5:00–7:00, webcam and screen both visible. Before recording: Docker running, one terminal at the repo root, a database GUI or two CLI tabs (`psql` and `mongosh`), and the app open in Chrome or Firefox with DevTools on the **Network** tab. The timestamps match the brief's submission template.
 
 `sh scripts/data-qa.sh` runs every check below in one go and prints PASS or FAIL for each, plus what each database stored. Run it once before recording; on camera, do the individual steps so the viewer sees each result happen.
 
