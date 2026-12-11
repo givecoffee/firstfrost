@@ -4,18 +4,18 @@
 
 A local-first garden tracker for indoor and outdoor growing, from soil beds to hydroponic systems. It works offline, syncs across devices, and warns you before frost reaches the plants that can't take it.
 
-> Status: v0.1 foundation plus accounts with role-based access (AD371 Week 02). Progress is tracked in [milestones](https://github.com/givecoffee/firstfrost/milestones).
+> Status: v0.1 foundation, accounts with role-based access (AD371 Week 02), three network tiers behind a load balancer (Week 03), and production container images (Week 04). Progress is tracked in [milestones](https://github.com/givecoffee/firstfrost/milestones).
 
 ## Stack
 
-| Layer   | Choice                                          | Why (details in [`docs/adr`](docs/adr))                                                           |
-| ------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Web     | React 19 + React Compiler, Vite 8               | Local-first client; same origin as the API in dev and prod                                        |
-| API     | Hono on Node 26                                 | Small, typed, standard `Request`/`Response`; runs TypeScript directly                             |
-| Auth    | Own server-side sessions, Argon2id              | Revocable instantly, every line auditable ([ADR-005](docs/adr/0005-own-server-side-sessions.md))  |
-| Data    | PostgreSQL 18 + Kysely, plain SQL migrations    | Parameterized queries, readable SQL ([ADR-006](docs/adr/0006-kysely-and-plain-sql-migrations.md)) |
-| Shared  | `packages/core`: domain rules and zod schemas   | The form, the API and the worker use the same rules                                               |
-| Runtime | Docker Compose behind Cloudflare Tunnel + Caddy | No inbound web ports on the server                                                                |
+| Layer   | Choice                                          | Why (details in [`docs/adr`](docs/adr))                                                                                  |
+| ------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Web     | React 19 + React Compiler, Vite 8               | Local-first client; same origin as the API in dev and prod                                                               |
+| API     | Hono on Node 26                                 | Small, typed, standard `Request`/`Response`; runs TypeScript directly                                                    |
+| Auth    | Own server-side sessions, Argon2id              | Revocable instantly, every line auditable ([ADR-005](docs/adr/0005-own-server-side-sessions.md))                         |
+| Data    | PostgreSQL 18 + Kysely, plain SQL migrations    | Parameterized queries, readable SQL ([ADR-006](docs/adr/0006-kysely-and-plain-sql-migrations.md))                        |
+| Shared  | `packages/core`: domain rules and zod schemas   | The form, the API and the worker use the same rules                                                                      |
+| Runtime | Docker Compose behind Cloudflare Tunnel + Caddy | No inbound web ports on the server; Compose over Kubernetes in [ADR-010](docs/adr/0010-production-images-and-compose.md) |
 
 The full stack and the reasoning behind each choice is in [ADR-007](docs/adr/0007-stack.md).
 
@@ -27,7 +27,7 @@ flowchart LR
   CF -->|Tunnel, outbound only| C[Caddy on host<br/>127.0.0.1]
   C -->|127.0.0.1:8081| LB
   subgraph edge [edge 172.31.10.0/24, public tier]
-    LB[lb: Caddy<br/>round-robin, retries]
+    LB[lb: Caddy<br/>web app + round-robin to api]
   end
   subgraph app [app 172.31.20.0/24, internal]
     A1[api replica 1]
@@ -56,6 +56,21 @@ Security boundaries, outside in:
 - RBAC is enforced in API middleware (`requireAuth` → 401, `requireRole('admin')` → 403). The UI hiding the Admin link is cosmetic.
 - Every request gets an `X-Request-Id`, which appears on its JSON log line, so an error a user reports can be matched to the server log.
 
+### Containers
+
+Two images, both built from the repo root, both non-root, both with their own health check. Details and measurements: [ADR-010](docs/adr/0010-production-images-and-compose.md).
+
+| Image            | Dockerfile            | Runtime                                                          | Size   | User             | Used by          |
+| ---------------- | --------------------- | ---------------------------------------------------------------- | ------ | ---------------- | ---------------- |
+| `firstfrost-api` | `apps/api/Dockerfile` | `scratch` with only `node` and its 4 libraries; no shell, no npm | 237 MB | `node` (1000)    | `api`, `migrate` |
+| `firstfrost-web` | `apps/web/Dockerfile` | `caddy:2.10-alpine` with the built app and the Caddyfile         | 83 MB  | `nobody` (65534) | `lb`             |
+
+- **Base images** are pinned by digest (`node:26-alpine@sha256:…`, `caddy:2.10-alpine@sha256:…`); Dependabot proposes new digests.
+- **Build stages** copy the package files and install before copying the source, so a code change doesn't reinstall dependencies. `.dockerignore` keeps secrets, `.env` and every `node_modules` out of the build (288 MB down to 0.5 MB).
+- **Limits** on every service (`deploy.resources`): each API replica 0.5 CPU and 256 MB, Postgres 1 CPU and 512 MB, the edge 0.5 CPU and 128 MB.
+- **Self-healing:** `restart: unless-stopped` brings back a replica whose process crashes. `docker kill` counts as a deliberate stop in Docker, so that one comes back on the next `docker compose up`; the load balancer routes around it meanwhile.
+- **Updates** go through `scripts/rolling-update.sh`: new replicas start and must be healthy before the old ones are stopped, and a build that never gets healthy is removed.
+
 ## API
 
 | Method | Path                 | Access | Notes                                             |
@@ -73,17 +88,17 @@ Writes must be `Content-Type: application/json` (415 otherwise), which together 
 
 ## Repository layout
 
-| Path             | What it is                                               |
-| ---------------- | -------------------------------------------------------- |
-| `apps/web`       | React client                                             |
-| `apps/api`       | Hono API, SQL migrations, integration tests              |
-| `apps/worker`    | Background jobs: forecast pulls and frost checks (W06)   |
-| `packages/core`  | Pure domain rules and zod schemas. No I/O                |
-| `infra/postgres` | First-run role setup for the database                    |
-| `infra/caddy`    | Load balancer config                                     |
-| `docs/adr`       | Architecture decision records                            |
-| `docs/qa`        | Manual QA steps and video run sheet, one file per week   |
-| `scripts`        | `init-secrets.sh`, and `lb-qa.sh` for the Week 03 checks |
+| Path             | What it is                                             |
+| ---------------- | ------------------------------------------------------ |
+| `apps/web`       | React client                                           |
+| `apps/api`       | Hono API, SQL migrations, integration tests            |
+| `apps/worker`    | Background jobs: forecast pulls and frost checks (W06) |
+| `packages/core`  | Pure domain rules and zod schemas. No I/O              |
+| `infra/postgres` | First-run role setup for the database                  |
+| `infra/caddy`    | Edge config: the web app and the load balancer         |
+| `docs/adr`       | Architecture decision records                          |
+| `docs/qa`        | Manual QA steps and video run sheet, one file per week |
+| `scripts`        | `init-secrets.sh`, the QA scripts, `rolling-update.sh` |
 
 ## Run it locally
 
@@ -121,17 +136,32 @@ Open **http://localhost:5173**, not 127.0.0.1. The API checks the request Origin
 
 ### Full stack in containers (what the server runs)
 
+Requires Docker 28 or newer (for the isolated networks).
+
 ```sh
-# The containers run in production mode, so they need production cookie settings.
-# Shell values override the dev .env that compose also reads.
-APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true docker compose up -d --build
-curl -i http://127.0.0.1:8081/api/healthz   # X-Instance says which replica answered
-sh scripts/lb-qa.sh                          # Week 03 checks: distribution, failover, isolation
-API_REPLICAS=3 docker compose up -d          # scale; the load balancer finds the new replica itself
-docker compose down          # stop (add -v to also delete the database volume)
+# Settings for this terminal. The containers run in production mode, so they need production
+# cookie settings; shell values override the dev .env that compose also reads.
+export FF_TAG=1.0.0 GIT_SHA=$(git rev-parse --short HEAD)
+export APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true
+
+docker compose build                  # build firstfrost-api and firstfrost-web
+docker image ls 'firstfrost-*'        # sizes and tags
+docker compose up -d --wait           # start everything, wait until healthy
+open http://localhost:8081            # the app (or visit it in a browser)
+curl -i http://localhost:8081/api/healthz   # version, and which replica answered
+
+docker compose up -d --scale api=3 --wait   # scale; the load balancer finds new replicas itself
+sh scripts/container-qa.sh            # Week 04 checks: images, users, endpoints, scaling, self-healing, limits
+sh scripts/lb-qa.sh                   # Week 03 checks: distribution, failover, isolation
+
+# Ship a new version without dropping requests
+export FF_TAG=1.0.1 GIT_SHA=$(git rev-parse --short HEAD) && docker compose build
+sh scripts/rolling-update.sh
+
+docker compose down                   # stop (add -v to also delete the database volume)
 ```
 
-On the server: `APP_ORIGIN=https://firstfrost.app`, `COOKIE_SECURE=true`, `TRUST_PROXY_HEADER=cf-connecting-ip`, and Docker 28 or newer for the isolated networks.
+On the server: `APP_ORIGIN=https://firstfrost.app`, `COOKIE_SECURE=true`, `TRUST_PROXY_HEADER=cf-connecting-ip`.
 
 ## QA checklist (Week 02)
 
@@ -164,6 +194,23 @@ Steps and video timing are in [docs/qa/week-03.md](docs/qa/week-03.md). `sh scri
 | Stopped replica rejoins after restart                        | ✅                                   |               |
 | Host can't reach a replica's port or IP directly             | ✅ refused on every address          |               |
 | Load balancer health 200, API through it 200, clean DevTools | ✅ (DevTools: yours to check)        |               |
+
+## QA checklist (Week 04)
+
+Steps and video timing are in [docs/qa/week-04.md](docs/qa/week-04.md). `sh scripts/container-qa.sh` runs them against a live stack; CI runs it on every pull request.
+
+| Check                                                                 | Script result (Claude's run, Dec 11)                   | Manual result |
+| --------------------------------------------------------------------- | ------------------------------------------------------ | ------------- |
+| Image builds cleanly (`docker build --check`: no warnings)            | ✅ both Dockerfiles                                    |               |
+| Images lean and tagged                                                | ✅ api 237 MB, web 83 MB                               |               |
+| Non-root (`docker top`)                                               | ✅ UID 1000 and 65534                                  |               |
+| Web page 200, `/api/healthz` ok, container hostname shown             | ✅                                                     |               |
+| Scale to 3, all healthy, all receive traffic                          | ✅                                                     |               |
+| Crash one replica: restarted and healthy, no failed requests          | ✅ back in 6 s, 60/60 answered 200                     |               |
+| `docker kill` one replica: site stays up, `compose up` replaces it    | ✅                                                     |               |
+| CPU and memory limits on every service, read-only roots               | ✅                                                     |               |
+| Rolling update with no failed requests; broken build never takes over | ✅ 300/300; broken build 222/222 and old replicas kept |               |
+| DevTools: status codes, headers, timings, clean console               | yours to check                                         |               |
 
 ## Conventions
 
