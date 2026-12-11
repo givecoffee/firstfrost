@@ -13,6 +13,7 @@ import { healthResponse } from '@firstfrost/core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.ts'
 import { secret, type Config } from '../src/config.ts'
+import { setRole } from '../src/cli/promote.ts'
 import { createDb, type DB } from '../src/db/index.ts'
 import { defaultMigrationsDir, migrate } from '../src/db/migrate.ts'
 
@@ -41,6 +42,8 @@ const config: Config = {
 }
 
 let db: DB
+/** Connects as the migrator (table owner), like `pnpm admin:promote`. ff_app can't change roles. */
+let ownerDb: DB
 let app: ReturnType<typeof createApp>
 
 beforeAll(async () => {
@@ -53,6 +56,11 @@ beforeAll(async () => {
   await migrate({ client: migrator, dir: defaultMigrationsDir(), log: () => {} })
   await migrator.end()
   db = createDb(config.db)
+  ownerDb = createDb({
+    ...dbBase,
+    user: need('MIGRATE_DB_USER'),
+    password: need('MIGRATE_DB_PASSWORD'),
+  })
   app = createApp({ db, config, logger: pino({ level: 'silent' }) })
 })
 
@@ -63,6 +71,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await db?.destroy()
+  await ownerDb?.destroy()
 })
 
 // ---- helpers ---------------------------------------------------------------
@@ -108,7 +117,7 @@ async function registered(email = `${randomUUID()}@example.com`) {
 
 async function asAdmin() {
   const u = await registered()
-  await db.updateTable('users').set({ role: 'admin' }).where('id', '=', u.user.id).execute()
+  await setRole(ownerDb, u.email, 'admin')
   return u
 }
 
@@ -237,9 +246,9 @@ describe('authorization', () => {
   })
 
   it('applies a demotion on the very next request', async () => {
-    const { cookie, user } = await asAdmin()
+    const { cookie, email } = await asAdmin()
     expect((await call('GET', '/api/admin/users', { cookie })).status).toBe(200)
-    await db.updateTable('users').set({ role: 'user' }).where('id', '=', user.id).execute()
+    await setRole(ownerDb, email, 'user')
     expect((await call('GET', '/api/admin/users', { cookie })).status).toBe(403)
   })
 
@@ -285,9 +294,14 @@ describe('input validation', () => {
     expect((await call('POST', '/api/auth/login', { body: { email, password } })).status).toBe(200)
   })
 
-  it('rejects malformed JSON without crashing', async () => {
-    const r = await call('POST', '/api/auth/login', { body: '{"email": ' })
-    expect(r.status).toBe(400)
+  it('rejects malformed JSON with a plain message, not parser or validator wording', async () => {
+    for (const body of ['{"email": ', 'null', '[1,2]', '"text"']) {
+      for (const path of ['/api/auth/login', '/api/auth/register']) {
+        const r = await call('POST', path, { body })
+        expect(r.status).toBe(400)
+        expect(r.json).toEqual({ error: 'Send a JSON object.' })
+      }
+    }
   })
 
   it('rejects non-JSON writes (CSRF layer 1)', async () => {
@@ -355,6 +369,32 @@ describe('database role', () => {
     await expect(sql`SELECT * FROM ops.schema_migrations`.execute(db)).rejects.toThrow(
       /permission denied/,
     )
+  })
+
+  it('the API role cannot promote anyone, even with direct SQL', async () => {
+    const { user } = await registered()
+    await expect(
+      db.updateTable('users').set({ role: 'admin' }).where('id', '=', user.id).execute(),
+    ).rejects.toThrow(/permission denied/)
+    await expect(
+      db
+        .updateTable('users')
+        .set({ email: 'taken@example.com' })
+        .where('id', '=', user.id)
+        .execute(),
+    ).rejects.toThrow(/permission denied/)
+    const row = await db
+      .selectFrom('users')
+      .select('role')
+      .where('id', '=', user.id)
+      .executeTakeFirst()
+    expect(row?.role).toBe('user')
+  })
+
+  it('admin:promote works through the migrator role', async () => {
+    const { email } = await registered()
+    expect(await setRole(ownerDb, email, 'admin')).toEqual({ email, role: 'admin' })
+    expect(await setRole(ownerDb, 'nobody@example.com', 'admin')).toBeUndefined()
   })
 })
 
