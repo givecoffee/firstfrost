@@ -1,0 +1,104 @@
+# FirstFrost stack. Run `sh scripts/init-secrets.sh` once before the first `docker compose up`.
+#
+# Network layout:
+#   data  internal: no route to the internet; only Postgres, the migrator and the API
+#   edge  ordinary bridge; the API publishes 127.0.0.1:8081 for Caddy on the host
+# Nothing listens on a public interface. Docker-published ports bypass UFW, so
+# binding to 127.0.0.1 is what actually keeps them private.
+
+name: firstfrost
+
+x-hardened: &hardened
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+
+secrets:
+  db_superuser_password:
+    file: ./secrets/db_superuser_password
+  db_migrator_password:
+    file: ./secrets/db_migrator_password
+  db_app_password:
+    file: ./secrets/db_app_password
+
+networks:
+  data:
+    internal: true
+  edge: {}
+
+volumes:
+  pgdata: {}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_superuser_password
+    secrets: [db_superuser_password, db_migrator_password, db_app_password]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [data]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      # -h 127.0.0.1: the temporary server Postgres runs during first-time init only
+      # listens on a unix socket, so checking over TCP avoids "healthy" mid-init.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres -d firstfrost']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    command: ['node', 'dist/db/migrate.js']
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: firstfrost
+      MIGRATE_DB_USER: ff_migrator
+      MIGRATE_DB_PASSWORD_FILE: /run/secrets/db_migrator_password
+    secrets: [db_migrator_password]
+    networks: [data]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: 'no'
+    <<: *hardened
+
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8080
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: firstfrost
+      DB_USER: ff_app
+      DB_PASSWORD_FILE: /run/secrets/db_app_password
+      # Required, no defaults: compose refuses to start if these aren't set in the shell or .env
+      APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://firstfrost.app}
+      COOKIE_SECURE: ${COOKIE_SECURE:?set COOKIE_SECURE=true for HTTPS}
+      TRUST_PROXY_HEADER: ${TRUST_PROXY_HEADER-}
+    secrets: [db_app_password]
+    networks: [edge, data]
+    ports: ['127.0.0.1:8081:8080']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    mem_limit: 256m
+    pids_limit: 100
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8080/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    <<: *hardened

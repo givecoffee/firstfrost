@@ -3,7 +3,8 @@ import { z } from 'zod'
 export const logLevel = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
 
 export const healthResponse = z.object({
-  status: z.literal('ok'),
+  /** `unavailable` when a dependency the service needs (the database) can't be reached. */
+  status: z.enum(['ok', 'unavailable']),
   service: z.string(),
   version: z.string(),
   /** UTC instant, ISO 8601. Time zones are a display concern. */

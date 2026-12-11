@@ -1,14 +1,17 @@
-import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { router } from './router.tsx'
+import { App } from './App.tsx'
+import { AuthProvider } from './auth.tsx'
+import './styles/tokens.css'
 import './styles/app.css'
 
 const root = document.getElementById('root')
-if (!root) throw new Error('#root element missing from index.html')
+if (!root) throw new Error('index.html is missing #root')
 
 createRoot(root).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <AuthProvider>
+      <App />
+    </AuthProvider>
   </StrictMode>,
 )
