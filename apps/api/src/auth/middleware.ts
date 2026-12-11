@@ -1,5 +1,5 @@
 import type { Role } from '@firstfrost/core'
-import type { MiddlewareHandler } from 'hono'
+import type { Context, MiddlewareHandler } from 'hono'
 import { fail } from '../http/errors.ts'
 import type { AppEnv, Deps } from '../http/types.ts'
 import { clearSessionCookie, readSessionCookie, writeSessionCookie } from './cookie.ts'
@@ -29,6 +29,13 @@ export function loadSession({ db, config }: Deps): MiddlewareHandler<AppEnv> {
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!c.get('user')) return fail(c, 401, 'You need to log in.')
   await next()
+}
+
+/** The signed-in user's id, in a handler behind requireAuth. Throws (500) if that's ever not so. */
+export function ownerId(c: Context<AppEnv>): string {
+  const user = c.get('user')
+  if (!user) throw new Error('ownerId() used on a route without requireAuth')
+  return user.id
 }
 
 /** 403: we know who you are, and the answer is no. Checked on the server, always. */

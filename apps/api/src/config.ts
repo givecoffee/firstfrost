@@ -31,6 +31,14 @@ const ConfigSchema = z.object({
     user: required('DB_USER'),
     password: required('DB_PASSWORD or DB_PASSWORD_FILE'),
   }),
+  /** MongoDB holds planting journals (ADR-011). Same rules as db: everything explicit. */
+  mongo: z.object({
+    host: required('MONGO_HOST'),
+    port: z.coerce.number({ error: 'MONGO_PORT is required' }).int(),
+    database: required('MONGO_DB'),
+    user: required('MONGO_USER'),
+    password: required('MONGO_PASSWORD or MONGO_PASSWORD_FILE'),
+  }),
   /** Exact origin of the web app, e.g. https://firstfrost.app. Used for the CSRF origin check. */
   appOrigin: z.url({ error: 'APP_ORIGIN must be a full origin like http://localhost:5173' }),
   /** Secure cookies + __Host- prefix. Must be true in production (HTTPS). */
@@ -69,6 +77,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       database: env.DB_NAME,
       user: env.DB_USER,
       password: secret('DB_PASSWORD', env),
+    },
+    mongo: {
+      host: env.MONGO_HOST,
+      port: env.MONGO_PORT,
+      database: env.MONGO_DB,
+      user: env.MONGO_USER,
+      password: secret('MONGO_PASSWORD', env),
     },
     appOrigin: env.APP_ORIGIN,
     cookieSecure: bool(env.COOKIE_SECURE),

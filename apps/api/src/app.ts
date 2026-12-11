@@ -6,7 +6,9 @@ import { sql } from 'kysely'
 import { adminRoutes } from './admin/routes.ts'
 import { loadSession, requireAuth } from './auth/middleware.ts'
 import { authRoutes } from './auth/routes.ts'
+import { gardenRoutes } from './gardens/routes.ts'
 import { fail } from './http/errors.ts'
+import { journalRoutes } from './journal/routes.ts'
 import type { AppEnv, Deps } from './http/types.ts'
 
 const VERSION = process.env.GIT_SHA ?? 'dev'
@@ -56,12 +58,31 @@ export function createApp(deps: Deps) {
       instance: deps.config.instanceId,
       time: new Date().toISOString(),
     })
-    try {
-      await sql`select 1`.execute(deps.db)
-      return c.json(body('ok'))
-    } catch {
-      return c.json(body('unavailable'), 503)
-    }
+    // Postgres decides the status: without it the API can't even check a session.
+    // Mongo is reported but doesn't fail the check, so a journal outage doesn't make
+    // Docker and the load balancer pull every replica (gardens keep working; ADR-011).
+    const timeout = <T>(p: Promise<T>) =>
+      Promise.race([
+        p,
+        new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 1_500).unref()),
+      ])
+    const [pgOk, mongoOk] = await Promise.all([
+      timeout(sql`select 1`.execute(deps.db)).then(
+        () => true,
+        () => false,
+      ),
+      timeout(deps.mongo.db.command({ ping: 1 })).then(
+        () => true,
+        () => false,
+      ),
+    ])
+    const checks = {
+      postgres: pgOk ? 'ok' : 'unavailable',
+      mongo: mongoOk ? 'ok' : 'unavailable',
+    } as const
+    return pgOk
+      ? c.json({ ...body('ok'), checks })
+      : c.json({ ...body('unavailable'), checks }, 503)
   })
 
   api.use('*', async (c, next) => {
@@ -72,7 +93,14 @@ export function createApp(deps: Deps) {
   // CSRF, layer 1: state-changing requests must be JSON. Browsers can't send a
   // cross-site JSON request without a CORS preflight, and this API answers no preflights.
   api.use('*', async (c, next) => {
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+    // A DELETE with no body passes: no HTML form can send DELETE, and fetch() from
+    // another origin can't send one without the preflight this API never answers.
+    const bodyless =
+      c.req.method === 'DELETE' &&
+      !c.req.header('content-type') &&
+      !c.req.header('content-length') &&
+      !c.req.header('transfer-encoding')
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !bodyless) {
       const type = c.req.header('content-type') ?? ''
       if (!type.toLowerCase().startsWith('application/json')) return fail(c, 415, 'Send JSON.')
     }
@@ -98,6 +126,10 @@ export function createApp(deps: Deps) {
   api.route('/auth', authRoutes(deps))
   api.get('/me', requireAuth, (c) => c.json({ user: c.get('user') }))
   api.route('/admin', adminRoutes(deps))
+  // Journals first: their paths sit under /plantings/:id, and the more specific router
+  // should answer before the garden router's /plantings/* middleware runs.
+  api.route('/', journalRoutes(deps))
+  api.route('/', gardenRoutes(deps))
 
   app.route('/api', api)
 

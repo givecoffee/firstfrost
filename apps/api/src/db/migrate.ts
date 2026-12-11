@@ -4,6 +4,9 @@
  * grants for ff_app, so the API can't read or tamper with migration history.
  *
  * Usage: node src/db/migrate.ts            (uses MIGRATE_DB_USER / MIGRATE_DB_PASSWORD[_FILE])
+ *
+ * When MONGO_HOST is set it also brings the journals collection's validator and indexes
+ * up to date, as MIGRATE_MONGO_USER (dbAdmin on the journal database; ADR-011).
  */
 import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
@@ -11,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import pg from 'pg'
 import { secret } from '../config.ts'
+import { createMongo, ensureJournalSchema } from '../journal/mongo.ts'
 
 // Arbitrary constant so two migrators (e.g. two deploys) can't run at once.
 const LOCK_ID = 7_310_201
@@ -100,10 +104,32 @@ if (import.meta.main) {
   await client.connect()
   try {
     await migrate({ client, dir: defaultMigrationsDir() })
+    if (env.MONGO_HOST) await migrateMongo(env)
   } catch (err) {
     console.error((err as Error).message)
     process.exitCode = 1
   } finally {
     await client.end()
+  }
+}
+
+async function migrateMongo(env: NodeJS.ProcessEnv) {
+  const password = secret('MIGRATE_MONGO_PASSWORD')
+  const host = env.MONGO_HOST
+  if (!host || !env.MIGRATE_MONGO_USER || !password)
+    throw new Error(
+      'MONGO_HOST is set, so MIGRATE_MONGO_USER and MIGRATE_MONGO_PASSWORD[_FILE] are needed.',
+    )
+  const mongo = createMongo({
+    host,
+    port: Number(env.MONGO_PORT ?? 27017),
+    database: env.MONGO_DB ?? 'firstfrost',
+    user: env.MIGRATE_MONGO_USER,
+    password,
+  })
+  try {
+    await ensureJournalSchema(mongo.db, console.log)
+  } finally {
+    await mongo.client.close()
   }
 }

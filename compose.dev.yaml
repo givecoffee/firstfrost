@@ -1,7 +1,7 @@
 # Local development only: lets the API run natively (pnpm dev:api, hot reload)
-# by exposing Postgres on this machine's loopback. Never use this file on the server.
+# by exposing Postgres and MongoDB on this machine's loopback. Never use this file on the server.
 #
-#   docker compose -f compose.yaml -f compose.dev.yaml up -d postgres
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d postgres mongo
 
 services:
   postgres:
@@ -10,3 +10,9 @@ services:
     # An internal-only network can't publish ports, so dev also joins edge.
     networks: [data, edge]
     ports: ['127.0.0.1:5433:5432']
+
+  mongo:
+    environment:
+      FF_CREATE_TEST_DB: 'true' # firstfrost_test for `pnpm test`; read only on first init
+    networks: [data, edge]
+    ports: ['127.0.0.1:27018:27017']

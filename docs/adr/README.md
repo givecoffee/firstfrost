@@ -11,5 +11,6 @@ One file per decision, numbered in order. A decision that changes gets a new ADR
 | [008](0008-signup-reveals-existing-email.md)          | Signup says when an email is registered    | Accepted |
 | [009](0009-network-segmentation-and-load-balancer.md) | Three network tiers, Caddy load balancer   | Accepted |
 | [010](0010-production-images-and-compose.md)          | Production images; Compose, not Kubernetes | Accepted |
+| [011](0011-polyglot-persistence.md)                   | Postgres for gardens, MongoDB for journals | Accepted |
 
 ADRs 001–003 are still in the planning docs and will be brought over as their issues are worked.

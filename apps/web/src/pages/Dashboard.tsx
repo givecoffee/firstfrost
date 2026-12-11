@@ -33,7 +33,10 @@ export function Dashboard() {
         <dt>Role</dt>
         <dd>{me.role}</dd>
       </dl>
-      <p className="muted">Plants, beds and frost alerts arrive in later milestones.</p>
+      <p className="muted">
+        Your gardens, plantings and journals live under Gardens. Frost alerts arrive in a later
+        milestone.
+      </p>
     </section>
   )
 }

@@ -1,0 +1,58 @@
+# AI disclosure: Week 05 (Polyglot persistence)
+
+## Tool
+
+Claude (Anthropic), Opus model, in Claude Duet (Claude Code in a cloud workspace), Dec 11, 2026. It read the Week 05 brief from my AD371 project files, designed the schema, wrote the migration, the MongoDB setup, the API routes, the web pages, the tests and the docs on branch `feat/45-gardens-polyglot`, ran the tests and the data QA script against real Postgres and MongoDB in its workspace, and opened the pull request. I reviewed the result before recording.
+
+## Exact prompts
+
+Verbatim. The overnight session's earlier prompts are in [week-02.md](week-02.md) and [week-03.md](week-03.md); this one was added before Week 04 and covers Week 05 as well.
+
+> Continue all the way
+
+<!-- Add any later prompts here, verbatim, including ones you give a coding agent. -->
+
+## What the AI produced
+
+- `apps/api/migrations/0003_gardens_and_plantings.sql`: `crops`, `gardens`, `plantings` in 3NF, foreign keys with cascade and restrict, the indexes, CHECK constraints, `updated_at` triggers, 14 seeded crops
+- `infra/mongo/init/01-users.js`: the `ff_migrator` and `ff_app` users and the narrow `ff_journal_rw` role
+- `apps/api/src/journal/mongo.ts`: the client, the `$jsonSchema` validator and the index setup
+- `apps/api/src/gardens/routes.ts` (Postgres CRUD) and `apps/api/src/journal/routes.ts` (MongoDB CRUD)
+- `packages/core/src/gardens.ts`: the shared zod schemas
+- The Gardens and garden pages in `apps/web`
+- `compose.yaml` and `compose.dev.yaml` (the `mongo` service), `scripts/init-secrets.sh`, `.env.example`
+- `apps/api/test/gardens.test.ts` (33 tests) and `scripts/data-qa.sh` (36 checks, also run in CI)
+- ADR-011, the README sections, [docs/qa/week-05.md](../qa/week-05.md) and this file
+
+## Flaws, hallucinations and fixes I found
+
+<!--
+Write this section yourself, from your own review. This is the part of the rubric
+that's about you, so don't fill it with anything you didn't actually find.
+
+Use the brief's audit questions:
+- Normalization: is every table in 3NF? Is any fact stored in two places?
+- Foreign keys: does every relationship have one, and is each ON DELETE rule what you want?
+- Indexes: is every foreign key indexed? Does each index match a real query?
+- Injection: is every query parameterized? Try a value like ' OR '1'='1 and an object like {"$ne": null}.
+- NoSQL modelling: is embedding the right call for journal entries? What stops a document growing forever?
+
+For each finding: what the AI wrote, why it's a problem, what you changed (link the commit).
+If something was fine, say what you checked and how you confirmed it.
+-->
+
+## AI pre-check (Claude, Dec 11): for me to verify
+
+Claude's own notes from building and testing this, kept separate from my findings above. Each one was found by a failing test or a direct check while building, and has a repro so I can confirm it before writing it up as mine.
+
+| #   | What Claude reported                                                                                                                                                                                        | Repro                                                                                                                                                                                          | Fix                                                                                                                                                                                                                                    |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The first `PlantingPatch` was `PlantingInput.partial()`. zod keeps a field's `.default()` inside `.partial()`, so a patch of just `{ "status": "harvested" }` also reset the label and notes to `''`.       | In `packages/core`, `PlantingInput.partial().parse({ status: 'harvested' })` returns `{ label: '', status: 'harvested', notes: '' }`. The test "updates a garden and a planting" failed on it. | `PlantingPatch` is built from the bare fields, with no defaults. The test checks the label survives.                                                                                                                                   |
+| 2   | The first `EntryNotePatch` reused the note field with `.default('')`, so `PATCH` with an empty body `{}` quietly cleared an entry's note.                                                                   | `EntryNotePatch.safeParse({})` succeeds with `{ note: '' }`.                                                                                                                                   | `note` is required in the patch. An empty body is a 400 (test added).                                                                                                                                                                  |
+| 3   | CSRF layer 1 rejected every write without a JSON `Content-Type`, including a `DELETE` with no body. `curl -X DELETE` got 415; the web app only worked because it sends `{}`.                                | `curl -i -X DELETE -b <cookie> http://127.0.0.1:8080/api/gardens/<id>` on the first version: 415.                                                                                              | A `DELETE` with no body and no content type passes layer 1 (no form can send `DELETE`, and a cross-site `fetch` needs a preflight). Layer 2 still blocks other origins, and a `DELETE` carrying a form body is still 415 (test added). |
+| 4   | The garden and journal routers are mounted at the API root, and the first version used `app.use('*', requireAuth)`. Hono applies that to every `/api` path, so an unknown path answered 401 instead of 404. | Put `app.use('*', requireAuth, limit)` back in `gardens/routes.ts` and run the test "leaves unknown API paths as 404, not 401": it gets 401.                                                   | Each router applies its middleware only to its own paths, and the journal router is mounted first.                                                                                                                                     |
+| 5   | An observation is only its note, so the API refuses a new one without a note, but the first edit endpoint let you empty an existing one.                                                                    | `PATCH .../entries/<observe id>` with `{ "note": "" }` returned 200.                                                                                                                           | The rule is in the update's filter (`$elemMatch` with `kind: { $ne: 'observe' }`), so checking and writing are one atomic step; a 400 explains it.                                                                                     |
+
+## How it was tested
+
+The dev Postgres and MongoDB from `compose.dev.yaml`, as the same least-privilege users the API uses in production. `pnpm --filter @firstfrost/api test`: 63 tests (30 from Weeks 02 to 04, 33 new). `scripts/data-qa.sh` against the API running natively: 36 of 36 checks passed. The container images couldn't be built in Claude's workspace (package downloads fail certificate checks there), so the full-stack run of `data-qa.sh` is CI's `containers` job. The web pages were type-checked, linted and built, but not opened in a browser.

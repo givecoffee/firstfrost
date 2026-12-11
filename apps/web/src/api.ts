@@ -1,4 +1,15 @@
-import type { PublicUser } from '@firstfrost/core'
+import type {
+  Crop,
+  EntryInputT,
+  Garden,
+  GardenKind,
+  GardenSummary,
+  Journal,
+  JournalEntry,
+  Planting,
+  PlantingStatus,
+  PublicUser,
+} from '@firstfrost/core'
 
 export class ApiError extends Error {
   readonly status: number
@@ -50,4 +61,31 @@ export const api = {
   logout: () => request<undefined>('POST', '/auth/logout'),
   adminUsers: () => request<{ users: AdminUser[] }>('GET', '/admin/users'),
   adminStats: () => request<AdminStats>('GET', '/admin/stats'),
+
+  // Gardens and plantings (Postgres)
+  crops: () => request<{ crops: Crop[] }>('GET', '/crops'),
+  gardens: () => request<{ gardens: GardenSummary[] }>('GET', '/gardens'),
+  garden: (id: string) => request<{ garden: Garden }>('GET', `/gardens/${id}`),
+  createGarden: (body: { name: string; kind: GardenKind }) =>
+    request<{ garden: Garden }>('POST', '/gardens', body),
+  updateGarden: (id: string, body: { name?: string; kind?: GardenKind }) =>
+    request<{ garden: Garden }>('PATCH', `/gardens/${id}`, body),
+  deleteGarden: (id: string) => request<undefined>('DELETE', `/gardens/${id}`),
+  addPlanting: (
+    gardenId: string,
+    body: { cropId: string; label: string; plantedOn: string; status: PlantingStatus },
+  ) => request<{ planting: Planting }>('POST', `/gardens/${gardenId}/plantings`, body),
+  updatePlanting: (id: string, body: { status?: PlantingStatus; label?: string }) =>
+    request<{ planting: Planting }>('PATCH', `/plantings/${id}`, body),
+  deletePlanting: (id: string) => request<undefined>('DELETE', `/plantings/${id}`),
+
+  // Planting journals (MongoDB)
+  journal: (plantingId: string) =>
+    request<{ journal: Journal }>('GET', `/plantings/${plantingId}/journal`),
+  startJournal: (plantingId: string) =>
+    request<{ journal: Journal }>('POST', `/plantings/${plantingId}/journal`),
+  addEntry: (plantingId: string, entry: EntryInputT) =>
+    request<{ entry: JournalEntry }>('POST', `/plantings/${plantingId}/journal/entries`, entry),
+  deleteEntry: (plantingId: string, entryId: string) =>
+    request<undefined>('DELETE', `/plantings/${plantingId}/journal/entries/${entryId}`),
 }
