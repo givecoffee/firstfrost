@@ -2,7 +2,9 @@
 
 ## How it was built
 
-The design decisions for this stage are mine: my own server-side sessions instead of an auth library ([ADR-005](../adr/0005-own-server-side-sessions.md)), Kysely instead of Drizzle ([ADR-006](../adr/0006-kysely-and-plain-sql-migrations.md)), and plain CSS until the auth slice was done ([ADR-004](../adr/0004-styling.md)). I made them in a claude.ai Project chat with my course materials and decision log. Claude (Anthropic, Opus model) then wrote the first draft of the code and docs in a cloud workspace and ran the tests there. The audit fixes and CI were finished later in Claude Code. My own review is below.
+The design source for this stage is my FirstFrost documents: the decision log and ADR-007 (my own Argon2id sessions with hashed tokens in Postgres, no hosted backend), and ARCHITECTURE v2.0 (parameterized queries only, rate-limited auth routes from day one, no secrets in the repo, least privilege). I confirmed the three Week 02 choices in a claude.ai Project chat: my own sessions instead of an auth library ([ADR-005](../adr/0005-own-server-side-sessions.md)), Kysely instead of Drizzle ([ADR-006](../adr/0006-kysely-and-plain-sql-migrations.md)), and plain CSS until the auth slice was done ([ADR-004](../adr/0004-styling.md)). The week's course requirement was authentication with role-based access. Claude (Anthropic, Opus model) wrote the first draft of the code and docs in a cloud workspace and ran the tests there; the audit fixes and CI were finished later in Claude Code.
+
+Claude proposed these and I reviewed and kept them: the session parameters in ADR-005 (256-bit token, SHA-256 at rest, 30-day expiry, the `admin:promote` command), signup saying when an email is registered ([ADR-008](../adr/0008-signup-reveals-existing-email.md)), column-limited grants for `ff_app`, plain JSON 400 errors, hidden source maps, and the CI secrets fix. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild this stage from my documents, see the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#week-02). My own review is below.
 
 ## Prompts
 

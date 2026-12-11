@@ -2,7 +2,9 @@
 
 ## How it was built
 
-Built within the architecture I set (see [Architecture I designed](../AI-DISCLOSURE.md#architecture-i-designed)). Claude (Anthropic, Opus model) did the implementation in Claude Code: it read the Week 03 brief from my AD371 project files, wrote the code and docs on branch `feat/40-network-lb`, ran the tests and the QA script in its workspace, and opened the pull request. My own review is below.
+The design source for this stage is my FirstFrost decision log and ADR-007: Cloudflare Tunnel to Caddy to API replicas, Caddy as the load balancer, `edge`, `app` and `data` networks with `data` internal, and no published ports. The week's course requirement was a multi-subnet network with a load balancer. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/40-network-lb`, ran the tests and the QA script in its workspace, and opened the pull request.
+
+Claude proposed these and I reviewed and kept them ([ADR-009](../adr/0009-network-segmentation-and-load-balancer.md)): fixed subnets and isolated gateways, dynamic DNS upstreams with passive health checks (my decision log had left active vs passive open), the trusted client-IP header, and the Caddy hardening details. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild this stage from my documents, see the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#week-03). My own review is below.
 
 ## Prompts
 

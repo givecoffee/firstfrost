@@ -2,7 +2,9 @@
 
 ## How it was built
 
-Built within the architecture I set (see [Architecture I designed](../AI-DISCLOSURE.md#architecture-i-designed)). Claude (Anthropic, Opus model) did the implementation in Claude Code: it read the Week 04 brief from my AD371 project files, wrote the Dockerfiles, compose changes, scripts and docs on branch `feat/42-production-images`, ran the stack and the QA scripts in its workspace, and opened the pull request. My own review is below.
+The design source for this stage is the hardening layers in my FirstFrost decision log: multi-stage images, non-root users, read-only filesystems, all capabilities dropped, no new privileges, memory limits, pinned image digests, and Docker Compose. The week's course requirement was production containers and an orchestrator choice. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/42-production-images`, ran the stack and the QA scripts in its workspace, and opened the pull request.
+
+Claude proposed these and I reviewed and kept them ([ADR-010](../adr/0010-production-images-and-compose.md)): `scratch` runtime images, one Caddy container that serves the web app and balances the API, the resource numbers, the rolling-update script, and the Compose-vs-Kubernetes write-up. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild this stage from my documents, see the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#week-04). My own review is below.
 
 ## Prompts
 
