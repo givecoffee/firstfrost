@@ -7,9 +7,22 @@
 # FF_CREATE_TEST_DB=true (compose.dev.yaml only) adds firstfrost_test with the same setup.
 set -eu
 
+# Read the passwords into variables first: a failed $(cat) inside a command's
+# arguments doesn't trip set -e, and the roles would be created with empty passwords.
+read_secret() {
+  value=$(cat "/run/secrets/$1") || {
+    echo "01-roles.sh: can't read /run/secrets/$1 (see scripts/init-secrets.sh)" >&2
+    exit 1
+  }
+  [ -n "$value" ] || { echo "01-roles.sh: /run/secrets/$1 is empty" >&2; exit 1; }
+  printf '%s' "$value"
+}
+migrator_pw=$(read_secret db_migrator_password)
+app_pw=$(read_secret db_app_password)
+
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
-  -v migrator_pw="$(cat /run/secrets/db_migrator_password)" \
-  -v app_pw="$(cat /run/secrets/db_app_password)" <<'SQL'
+  -v migrator_pw="$migrator_pw" \
+  -v app_pw="$app_pw" <<'SQL'
 CREATE ROLE ff_migrator LOGIN PASSWORD :'migrator_pw';
 CREATE ROLE ff_app      LOGIN PASSWORD :'app_pw' CONNECTION LIMIT 20;
 SQL
