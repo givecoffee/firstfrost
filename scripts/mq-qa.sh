@@ -27,7 +27,8 @@ api() {
   fi
 }
 body() { jq -r "$1" "$tmp/body"; }
-# Ready and unacknowledged counts for a queue, as the broker sees them.
+# Ready and unacknowledged counts for a queue, as the broker sees them. The broker refreshes
+# these counts about every 5 seconds, so a read straight after a publish can be behind.
 depth() {
   $COMPOSE exec -T rabbitmq rabbitmqctl list_queues -q name messages_ready messages_unacknowledged \
     | awk -v q="$1" '$1 == q { print $2 " ready, " $3 " in progress" }'
@@ -83,7 +84,8 @@ for low in -1 -2 -3 -4 -5; do
   ids="$ids $3"; printf '  %s °C -> %s in %s ms\n' "$low" "$1" "$2"
 done
 pass "2a. five checks accepted without waiting"
-echo "  frost.checks right after the burst: $(depth frost.checks)"
+sleep 6 # let the broker's counts catch up (see depth)
+echo "  frost.checks 6 s after the burst: $(depth frost.checks)"
 # shellcheck disable=SC2086
 wait_done "$J" 60 $ids && pass "2b. all five finished" || fail "2b. burst not finished after 60 s"
 
@@ -91,7 +93,11 @@ wait_done "$J" 60 $ids && pass "2b. all five finished" || fail "2b. burst not fi
 $COMPOSE stop worker > /dev/null 2>&1
 set -- $(queue "$J" "$G" -6); a=$3
 set -- $(queue "$J" "$G" -7); b=$3
-sleep 2
+i=0 # wait for the broker's counts to show both messages (see depth), up to 15 s
+while [ $i -lt 15 ]; do
+  case "$(depth frost.checks)" in "2 ready"*) break ;; esac
+  sleep 1; i=$((i + 1))
+done
 echo "  frost.checks with the worker stopped: $(depth frost.checks)"
 check "3a. first job still queued with no worker" "$(status "$J" "$a")" queued
 check "3b. second job still queued with no worker" "$(status "$J" "$b")" queued

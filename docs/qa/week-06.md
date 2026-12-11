@@ -19,6 +19,8 @@ cat secrets/rabbitmq_admin_password   # for the management UI
 - Terminal B: for curl and `docker compose stop worker`.
 - Make a garden with a Basil and a Kale planting, both `growing`.
 
+The management UI and `rabbitmqctl list_queues` refresh their counts about every 5 seconds, so give each queue number a moment to catch up before you point at it.
+
 If your RabbitMQ volume is from before the retry queue was added, the old `frost.checks` keeps its old arguments: `docker compose down`, `docker volume rm firstfrost_rabbitmqdata`, and start again.
 
 ## 0:00 – 1:30 · Architecture and AI audit
