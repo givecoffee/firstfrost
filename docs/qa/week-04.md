@@ -1,6 +1,6 @@
 # Week 04 QA script and video run sheet
 
-Target length 5:00–7:00, webcam and screen both visible. Before recording: Docker running, one terminal at the repo root, and a browser with DevTools open on the **Network** tab. The timestamps match the brief's submission template.
+Target length 5:00–7:00, webcam and screen both visible. Before recording: Docker 28 or newer running, one terminal at the repo root, and Chrome or Firefox with DevTools open on the **Network** tab. (Safari won't keep the app's `Secure` session cookie on `http://localhost`, so signing in there fails on the container stack.) The timestamps match the brief's submission template.
 
 `sh scripts/container-qa.sh` runs every check below in one go and prints PASS or FAIL for each. Run it once before recording; show the individual commands on camera so the viewer sees each result happen.
 
