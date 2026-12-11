@@ -36,11 +36,25 @@ sleep 6
 
 # The spike (scripts/spike.sh). k6 exits non-zero when a threshold fails: errors over 1%,
 # or cache hits slower than 500 ms at the 95th percentile.
+spike_started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 HOLD=${HOLD:-90s} sh scripts/spike.sh > "$tmp/k6.txt" 2>&1
 k6_status=$?
 head -n 1 "$tmp/k6.txt"
 sed -n '/THRESHOLDS/,$p' "$tmp/k6.txt"
 check "1a. k6 thresholds held" "$k6_status" 0
+
+# Anything that wasn't a 200 during the spike, as the load balancer saw it, and what the
+# API replicas logged at warn or above. Ids in paths are folded so the list stays short.
+echo "Answers other than 200 at the load balancer during the spike (count, status, path):"
+$COMPOSE logs --no-log-prefix --since "$spike_started" lb 2>/dev/null |
+  jq -Rr 'fromjson? | select(.msg == "handled request" and .status != 200)
+    | "\(.status) \(.request.uri | gsub("/[0-9a-f-]{36}"; "/:id"))"' | sort | uniq -c | sort -rn | head -n 10
+echo "API warnings and errors during the spike (count, message):"
+$COMPOSE logs --no-log-prefix --since "$spike_started" api 2>/dev/null |
+  jq -Rr 'fromjson? | select(.level >= 40) | "\(.msg) \(.err.message // "")"' | sort | uniq -c | sort -rn | head -n 10
+echo "Load balancer warnings and errors during the spike (count, message):"
+$COMPOSE logs --no-log-prefix --since "$spike_started" lb 2>/dev/null |
+  jq -Rr 'fromjson? | select(.level == "warn" or .level == "error") | "\(.msg) \(.error // "" | .[0:120])"' | sort | uniq -c | sort -rn | head -n 10
 
 peak=$(jq -s 'map(.replicas) | max' "$tmp/scale.log")
 ups=$(jq -s 'map(select(.action == "scale-up")) | length' "$tmp/scale.log")
