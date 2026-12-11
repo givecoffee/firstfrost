@@ -9,6 +9,11 @@
 # publishes no port, so nothing outside Docker can reach a replica except through it.
 # Nothing listens on a public interface. Docker-published ports bypass UFW, so
 # binding to 127.0.0.1 is what actually keeps them private.
+#
+# Images (ADR-010): firstfrost-api (API and migrator) and firstfrost-web (the web app and
+# the load balancer in one Caddy). `docker compose build` makes both; FF_TAG names the
+# build, GIT_SHA is shown in /api/healthz. Every service has CPU and memory limits, and
+# restart: unless-stopped brings back a container that crashes or is killed.
 
 name: firstfrost
 
@@ -50,6 +55,13 @@ networks:
 volumes:
   pgdata: {}
 
+x-api-image: &api-image
+  image: firstfrost-api:${FF_TAG:-local}
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+    args: { GIT_SHA: '${GIT_SHA:-dev}' }
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -61,7 +73,10 @@ services:
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     networks: [data]
     security_opt: ['no-new-privileges:true']
-    mem_limit: 512m
+    deploy:
+      resources:
+        limits: { cpus: '1.0', memory: 512M, pids: 200 }
+        reservations: { cpus: '0.25', memory: 256M }
     restart: unless-stopped
     healthcheck:
       # -h 127.0.0.1: the temporary server Postgres runs during first-time init only
@@ -72,7 +87,7 @@ services:
       retries: 10
 
   migrate:
-    build: { context: ., dockerfile: apps/api/Dockerfile }
+    <<: [*api-image, *hardened]
     command: ['node', 'dist/db/migrate.js']
     environment:
       DB_HOST: postgres
@@ -84,11 +99,13 @@ services:
     networks: [data]
     depends_on:
       postgres: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 256M, pids: 100 }
     restart: 'no'
-    <<: *hardened
 
   api:
-    build: { context: ., dockerfile: apps/api/Dockerfile }
+    <<: [*api-image, *hardened]
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -109,41 +126,44 @@ services:
     networks: [app, data]
     deploy:
       replicas: ${API_REPLICAS:-2}
+      # Half a core and 256 MB each. The reservation is what the server promises a replica
+      # when it's busy; the limit is the most it may take. Argon2id is the heaviest thing
+      # the API does (64 MiB per hash), so 256 MB leaves room for a few at once.
+      resources:
+        limits: { cpus: '0.5', memory: 256M, pids: 100 }
+        reservations: { cpus: '0.1', memory: 128M }
     depends_on:
       migrate: { condition: service_completed_successfully }
-    mem_limit: 256m
-    pids_limit: 100
+    # Docker starts a replica again if it crashes or is killed. (Compose does not replace a
+    # replica that is only unhealthy; Caddy stops sending it traffic instead. ADR-010.)
     restart: unless-stopped
+    # The health check is in the image (HEALTHCHECK), so compose only tunes the timing.
     healthcheck:
-      test:
-        [
-          'CMD',
-          'node',
-          '-e',
-          "fetch('http://127.0.0.1:8080/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-        ]
       interval: 15s
       timeout: 3s
+      start_period: 10s
       retries: 3
-    <<: *hardened
+    # Docker stops a replica with SIGTERM; the API finishes in-flight requests and closes
+    # its pool (server.ts). 15s covers its own 10s cut-off before Docker sends SIGKILL.
+    stop_grace_period: 15s
 
+  # The edge: serves the built web app and load-balances /api (infra/caddy/Caddyfile).
+  # The image runs as nobody and has its own health check.
   lb:
-    image: caddy:2.10-alpine
-    user: '65534:65534' # nobody: the image defaults to root
-    volumes:
-      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    image: firstfrost-web:${FF_TAG:-local}
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args: { GIT_SHA: '${GIT_SHA:-dev}' }
     networks: [edge, app]
     ports: ['127.0.0.1:8081:8080']
     depends_on:
       api: { condition: service_healthy }
-    mem_limit: 128m
-    pids_limit: 100
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 128M, pids: 100 }
+        reservations: { cpus: '0.05', memory: 32M }
     restart: unless-stopped
-    healthcheck:
-      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/lb/healthz']
-      interval: 10s
-      timeout: 3s
-      retries: 3
     # Caddy keeps state in /data and /config; with admin off and no certificates it
     # writes nothing worth keeping, so tmpfs is enough on a read-only root.
     tmpfs: [/tmp, '/data:uid=65534,gid=65534', '/config:uid=65534,gid=65534']
