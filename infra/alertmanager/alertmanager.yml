@@ -1,0 +1,25 @@
+# Alertmanager for FirstFrost (ADR-014). Prometheus decides that something is wrong;
+# Alertmanager decides who hears about it, groups related alerts and holds repeats.
+#
+# The receiver sends nothing yet: a real one needs a destination (an email account, a
+# Slack or Discord webhook, a phone pager) and its secret, which belong to whoever runs
+# the server. Until then the alerts show in the Alertmanager UI and in Grafana. The
+# runbook says how to add one.
+route:
+  receiver: ui-only
+  # One notification per alert name, however many label sets fire together.
+  group_by: [alertname]
+  # Wait 10 s for related alerts before the first notification, then at most one update a
+  # minute, and repeat an unresolved alert every 4 hours rather than every evaluation.
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+
+receivers:
+  - name: ui-only
+
+inhibit_rules:
+  # When no API answers at all, "errors" and "slow" are the same outage. Only ApiDown is
+  # sent, so the person on call reads one page, not three.
+  - source_matchers: ['alertname="ApiDown"']
+    target_matchers: ['alertname=~"ApiHighErrorRate|ApiSlowResponses"']

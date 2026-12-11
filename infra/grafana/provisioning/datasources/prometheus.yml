@@ -1,0 +1,13 @@
+# Grafana reads this at start-up (ADR-014): the one data source, fixed uid so the
+# dashboard JSON can refer to it, and read-only in the UI so the file stays the truth.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 5s

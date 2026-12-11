@@ -2,7 +2,7 @@
 #   docker build -f apps/api/Dockerfile -t firstfrost-api .
 #
 # The build stage has pnpm, the dev dependencies and the TypeScript source. The runtime stage
-# is an empty image with the node binary, the bundle, its four external runtime packages and
+# is an empty image with the node binary, the bundle, its external runtime packages and
 # the SQL migrations, so none of the build tooling, and no shell, ships. See ADR-010.
 
 # Base images are pinned by digest, not just tag: a tag can be pushed again with different
@@ -47,8 +47,7 @@ ENV PATH=/usr/local/bin \
     MIGRATIONS_DIR=/app/migrations
 WORKDIR /app
 # Only the bundle, the runtime deps it leaves external (pg, argon2, pino, mongodb, amqplib,
-# @redis/client),
-# and the SQL.
+# @redis/client, prom-client), and the SQL.
 # Files stay owned by root, so the `node` user can run them but not change them.
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /repo/apps/api/dist ./dist

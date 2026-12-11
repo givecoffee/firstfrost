@@ -54,6 +54,7 @@ const config: Config = {
   trustProxyHeader: 'x-test-ip', // lets each test act as its own client for rate limiting
   instanceId: 'api-test-1',
   logLevel: 'silent',
+  observability: { metricsPort: 9464, diagRoutes: false },
 }
 
 let db: DB

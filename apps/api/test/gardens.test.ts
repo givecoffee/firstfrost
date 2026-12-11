@@ -58,6 +58,7 @@ const config: Config = {
   trustProxyHeader: 'x-test-ip',
   instanceId: 'api-test-1',
   logLevel: 'silent',
+  observability: { metricsPort: 9464, diagRoutes: false },
 }
 
 let db: DB // ff_app, like the API

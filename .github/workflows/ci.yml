@@ -90,10 +90,29 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  containers:
-    name: Build images, run the stack, container, load balancer, cache and autoscaling QA
+  # The Prometheus and Alertmanager config, and the alert rules' unit tests (ADR-014), with
+  # the same pinned images compose runs. Fast, so a broken rule fails in seconds.
+  alert-rules:
+    name: Alert rules and monitoring config
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prometheus config
+        run: docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c check config prometheus.yml
+      - name: Alert rule tests
+        run: docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c test rules alerts.test.yml
+      - name: Alertmanager config
+        run: docker run --rm -v "$PWD/infra/alertmanager:/etc/alertmanager:ro" --entrypoint amtool prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36 check-config /etc/alertmanager/alertmanager.yml
+      - name: Grafana dashboard is valid JSON
+        run: jq -e '.uid == "firstfrost-api" and (.panels | length) > 0' infra/grafana/dashboards/firstfrost-api.json
+
+  containers:
+    name: Build images, run the stack, container, load balancer, cache, autoscaling and alert QA
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     env:
       FF_TAG: ci
       GIT_SHA: ${{ github.sha }}
@@ -146,6 +165,22 @@ jobs:
           wait
           sort codes.txt | uniq -c
           test "$(grep -vc '^200$' codes.txt)" -eq 0
+      # Last, because it stops the API on purpose to fire ApiDown (and starts it again).
+      # DIAG_ROUTES turns on the fault routes the alerts are tested with; compose recreates
+      # the API replicas with it and starts Prometheus, Alertmanager and Grafana.
+      - name: Logs, metrics and alerts
+        env:
+          DIAG_ROUTES: 'true'
+        run: |
+          docker compose --profile observability up -d --wait --wait-timeout 120
+          sh scripts/obs-qa.sh | tee obs.txt
+          {
+            echo '### Logs, metrics and alerts'
+            echo '```'
+            cat obs.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          ! grep -q '^FAIL' obs.txt
       - name: Logs on failure
         if: failure()
-        run: docker compose logs --no-color
+        run: docker compose --profile observability logs --no-color

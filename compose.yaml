@@ -54,6 +54,8 @@ secrets:
     file: ./secrets/valkey_admin_password
   valkey_app_password:
     file: ./secrets/valkey_app_password
+  grafana_admin_password:
+    file: ./secrets/grafana_admin_password
 
 networks:
   edge:
@@ -79,11 +81,28 @@ networks:
   egress:
     ipam:
       config: [{ subnet: 172.31.40.0/24 }]
+  # Prometheus reaches each API replica's metrics port here and nowhere else (ADR-014).
+  # Internal and isolated like app and data: no route out, no host address.
+  metrics:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config: [{ subnet: 172.31.50.0/24 }]
+  # Prometheus, Alertmanager and Grafana talk to each other here. Not internal, because an
+  # internal network can't publish ports and these UIs are published on 127.0.0.1 only.
+  # Nothing on it needs the internet; Grafana's update checks and usage reports are off.
+  ops:
+    ipam:
+      config: [{ subnet: 172.31.60.0/24 }]
 
 volumes:
   pgdata: {}
   mongodata: {}
   rabbitmqdata: {}
+  promdata: {}
+  alertmanagerdata: {}
+  grafanadata: {}
 
 x-api-image: &api-image
   image: firstfrost-api:${FF_TAG:-local}
@@ -312,9 +331,13 @@ services:
       # The load balancer overwrites X-Forwarded-For with the address it saw, so this is
       # safe here. On the server, set cf-connecting-ip (the visitor, not the host Caddy).
       TRUST_PROXY_HEADER: ${TRUST_PROXY_HEADER:-x-forwarded-for}
+      # Prometheus metrics on their own port, which Caddy never proxies (ADR-014).
+      METRICS_PORT: 9464
+      # The /api/diag fault routes, for the observability QA only. Never on in production.
+      DIAG_ROUTES: ${DIAG_ROUTES:-false}
     secrets: [db_app_password, mongo_app_password, rabbitmq_api_password, valkey_app_password]
-    # No `ports`: the replicas are reachable only on the private app network.
-    networks: [app, data]
+    # No `ports`: the replicas are reachable only on the private networks.
+    networks: [app, data, metrics]
     deploy:
       replicas: ${API_REPLICAS:-2}
       # Half a core and 256 MB each. The reservation is what the server promises a replica
@@ -407,3 +430,109 @@ services:
     # outside the container's set. It's the only one added back; 8080 needs nothing.
     cap_add: [NET_BIND_SERVICE]
     read_only: true
+
+  # --- Observability (ADR-014). Off unless asked for:
+  #   docker compose --profile observability up -d --wait
+  # The three UIs are published on this machine's loopback only. On the server, reach them
+  # through an SSH tunnel; they are never put behind the public load balancer.
+
+  # Scrapes every API replica's metrics port and evaluates the alert rules.
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    <<: *hardened
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Two weeks or 1 GB, whichever comes first, so it can't fill the server's disk.
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=1GB
+      # --web.enable-lifecycle and --web.enable-admin-api stay off: no reload, shutdown
+      # or delete over HTTP. Restart the container to pick up a changed rule file.
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    networks: [metrics, ops]
+    ports: ['127.0.0.1:9090:9090']
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 512M, pids: 200 }
+        reservations: { cpus: '0.1', memory: 128M }
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9090/-/ready']
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
+  # Groups firing alerts and decides who is told (infra/alertmanager/alertmanager.yml).
+  alertmanager:
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    <<: *hardened
+    profiles: [observability]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      # One instance: no gossip port listening for peers.
+      - --cluster.listen-address=
+    volumes:
+      - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanagerdata:/alertmanager
+    networks: [ops]
+    ports: ['127.0.0.1:9093:9093']
+    deploy:
+      resources:
+        limits: { cpus: '0.25', memory: 128M, pids: 100 }
+        reservations: { cpus: '0.05', memory: 32M }
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:9093/-/ready']
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+  # Dashboards. The data source and the FirstFrost API dashboard come from files
+  # (infra/grafana), so a fresh volume shows the same thing every time.
+  grafana:
+    image: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
+    <<: *hardened
+    profiles: [observability]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_SECURITY_COOKIE_SAMESITE: strict
+      GF_SECURITY_DISABLE_GRAVATAR: 'true'
+      # Nothing leaves the machine: no usage reports, update checks or news feed.
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_NEWS_NEWS_FEED_ENABLED: 'false'
+      GF_LOG_MODE: console
+      # Old browsers' XSS filter; Grafana warns it's obsolete, and nothing reads the header.
+      GF_SECURITY_X_XSS_PROTECTION: 'false'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/firstfrost-api.json
+    secrets: [grafana_admin_password]
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    networks: [ops]
+    ports: ['127.0.0.1:3000:3000']
+    depends_on:
+      prometheus: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 512M, pids: 200 }
+        reservations: { cpus: '0.1', memory: 128M }
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/api/health']
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 5
