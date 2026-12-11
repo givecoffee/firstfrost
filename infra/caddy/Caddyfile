@@ -1,7 +1,8 @@
-# FirstFrost load balancer. The only container on both the public (edge) and private
-# (app) networks. See docs/adr/0009-network-segmentation-and-load-balancer.md.
+# FirstFrost edge: serves the web app and load-balances /api across the API replicas.
+# The only container on both the public (edge) and private (app) networks.
+# See ADR-009 (networks, load balancing) and ADR-010 (images, why one container).
 {
-	# No admin API: config only changes by redeploying this file.
+	# No admin API: config only changes by building a new image.
 	admin off
 	# TLS ends at Cloudflare and the host Caddy, so this hop is plain HTTP on a private bridge.
 	auto_https off
@@ -9,13 +10,30 @@
 }
 
 :8080 {
-	# The LB's own health, for its container health check. Doesn't touch a replica.
+	# Don't advertise the server software.
+	header -Server
+
+	# Headers for the web app. `?` sets a header only if the response doesn't already have
+	# one, so API responses keep the API's own, stricter set (CSP default-src 'none').
+	# The bundle is one module script and one stylesheet from this origin, with no inline
+	# code, so the policy needs no 'unsafe-inline' and no outside hosts.
+	header {
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		?X-Content-Type-Options "nosniff"
+		?X-Frame-Options "DENY"
+		?Referrer-Policy "no-referrer"
+		?Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		?Cross-Origin-Opener-Policy "same-origin"
+		?Strict-Transport-Security "max-age=15552000; includeSubDomains"
+	}
+
+	# The edge's own health, for its container health check. Doesn't touch a replica.
 	handle /lb/healthz {
 		log_skip
 		respond "ok" 200
 	}
 
-	handle {
+	handle /api/* {
 		reverse_proxy {
 			# Service discovery: ask Docker's DNS for every replica of the `api`
 			# service. Scaling up or down needs no config change and no static IPs.
@@ -28,10 +46,11 @@
 
 			lb_policy round_robin
 
-			# Failover. If a replica can't be reached, try the next one inside 5s
-			# instead of handing the visitor a 502. Caddy only retries requests that
-			# never reached a replica, so a POST is never sent twice.
-			lb_retries 2
+			# Failover. If a replica can't be reached, keep trying the others every
+			# 100ms for up to 5s instead of handing the visitor a 502. No cap on the
+			# number of tries: during a rollout several replicas can be starting at
+			# once (ADR-010). Caddy only retries requests that never reached a
+			# replica, so a POST is never sent twice.
 			lb_try_duration 5s
 			lb_try_interval 100ms
 
@@ -50,6 +69,28 @@
 			# client sent with the address it actually saw.
 			header_up X-Forwarded-For {remote_host}
 		}
+	}
+
+	# Vite puts a content hash in every file name under /assets, so a file there never
+	# changes: browsers may keep it for a year. A missing asset is a 404, not the app.
+	handle /assets/* {
+		root * /srv
+		@found file
+		header @found Cache-Control "public, max-age=31536000, immutable"
+		@missing not file
+		header @missing Cache-Control "no-store"
+		respond @missing 404
+		file_server
+	}
+
+	# Everything else is the single-page app. Unknown paths get index.html so the client
+	# router can handle them, and index.html is revalidated every time so a deploy shows
+	# up on the next page load.
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
 	}
 
 	log {

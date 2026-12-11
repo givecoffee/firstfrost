@@ -1,0 +1,35 @@
+# Everything the Dockerfiles COPY comes from the repo root, so this file decides what a
+# build can see. Without it, `COPY apps/api` would also copy the host's node_modules and
+# dist (built for another OS, or stale) and anything else lying in the folder.
+
+# Never let a secret into a build context or an image layer.
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.p12
+
+# Installed or built on the host: the image installs and builds its own.
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.vite
+
+# Not needed to build an image.
+.git
+.github
+.vscode
+.idea
+docs
+**/*.md
+**/test
+**/*.test.ts
+playwright-report
+test-results
+compose*.yaml
+scripts
+**/*.log
+.DS_Store
