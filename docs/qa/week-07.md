@@ -58,10 +58,10 @@ FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
 
   The key is the rounded cell, not the garden or your address. The TTL is 900 s plus up to 10% jitter.
 
-- Least privilege: the API's own user can't do anything else.
+- Least privilege: the API's own user can't do anything else. Its password is read from your `secrets/` folder on stdin; the Valkey container only holds the admin one.
 
   ```sh
-  docker compose exec valkey sh -c 'REDISCLI_AUTH="$(cat /run/secrets/valkey_app_password)" valkey-cli --user ff_app --no-auth-warning FLUSHALL'
+  docker compose exec -T valkey sh -c 'IFS= read -r REDISCLI_AUTH; export REDISCLI_AUTH; valkey-cli --user ff_app --no-auth-warning FLUSHALL' < secrets/valkey_app_password
   # (error) NOPERM ...
   ```
 

@@ -32,10 +32,12 @@ body() { jq -r "$1" "$tmp/body"; }
 header() { tr -d '\r' < "$tmp/head" | awk -v h="$(echo "$1" | tr 'A-Z' 'a-z'):" 'tolower($1) == h { $1 = ""; sub(/^ /, ""); print }'; }
 # valkey USER COMMAND...: runs a command as that Valkey user, with the password from its secret.
 valkey() {
+  # The password goes in on stdin from the host's secret file, so it's never on a command
+  # line. The Valkey container only mounts the admin password, not the app's.
   who=$1; shift
-  pw=valkey_app_password
-  [ "$who" = ff_admin ] && pw=valkey_admin_password
-  $COMPOSE exec -T valkey sh -c 'REDISCLI_AUTH="$(cat /run/secrets/'"$pw"')" valkey-cli --user '"$who"' --no-auth-warning "$@"' valkey "$@" 2>&1
+  pw=secrets/valkey_app_password
+  [ "$who" = ff_admin ] && pw=secrets/valkey_admin_password
+  $COMPOSE exec -T valkey sh -c 'IFS= read -r REDISCLI_AUTH; export REDISCLI_AUTH; exec valkey-cli --user "$0" --no-auth-warning "$@"' "$who" "$@" < "$pw" 2>&1
 }
 forecast() { api GET "/api/gardens/$2/forecast" "$1"; }
 # ms JAR PATH: the whole request's time in whole milliseconds, as the client sees it.
@@ -86,7 +88,7 @@ forecast "$J" "$(body .garden.id)" > /dev/null
 check "2d. a garden in the same cell gets a hit" "$(header X-Cache)" HIT
 
 # 3. The API's Valkey user can only touch forecast keys.
-check "3a. the app user can read its own keys" "$(valkey ff_app EXISTS "$key")" 1
+check "3a. the app user can read its own keys" "$(valkey ff_app GET "$key" | jq -r '.nights | length' 2>/dev/null)" 7
 case "$(valkey ff_app GET "session:anything")" in *NOPERM*) pass "3b. ...but no other key (NOPERM)" ;; *) fail "3b. the app user read a non-forecast key" ;; esac
 case "$(valkey ff_app FLUSHALL)" in *NOPERM*) pass "3c. ...and can't wipe the cache (NOPERM)" ;; *) fail "3c. the app user ran FLUSHALL" ;; esac
 case "$(valkey ff_app CONFIG GET maxmemory)" in *NOPERM*) pass "3d. ...or read the server config (NOPERM)" ;; *) fail "3d. the app user ran CONFIG" ;; esac
