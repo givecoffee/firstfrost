@@ -9,7 +9,7 @@
     "start": "node src/server.ts",
     "migrate": "node --env-file-if-exists=../../.env src/db/migrate.ts",
     "admin:promote": "node --env-file-if-exists=../../.env src/cli/promote.ts",
-    "build": "esbuild src/server.ts src/db/migrate.ts src/cli/promote.ts --bundle --platform=node --format=esm --target=node26 --outdir=dist --external:@node-rs/argon2 --external:pg --external:pino --external:mongodb --minify --sourcemap",
+    "build": "esbuild src/server.ts src/db/migrate.ts src/cli/promote.ts --bundle --platform=node --format=esm --target=node26 --outdir=dist --external:@node-rs/argon2 --external:pg --external:pino --external:mongodb --external:amqplib --minify --sourcemap",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
@@ -17,6 +17,7 @@
     "@firstfrost/core": "workspace:*",
     "@hono/node-server": "2.1.11",
     "@node-rs/argon2": "2.2.2",
+    "amqplib": "2.4.3",
     "hono": "4.13.24",
     "kysely": "0.29.9",
     "mongodb": "7.10.0",

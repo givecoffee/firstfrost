@@ -4,11 +4,12 @@ import {
   PLANTING_STATUSES,
   type EntryInputT,
   type EntryKind,
+  type FrostCheck,
   type Garden,
   type Planting,
   type PlantingStatus,
 } from '@firstfrost/core'
-import { useCallback, useState, type SubmitEvent } from 'react'
+import { useCallback, useEffect, useState, type SubmitEvent } from 'react'
 import { ApiError, api } from '../api.ts'
 import { Link, navigate } from '../router.tsx'
 import { fieldsOf, messageOf, useApi } from './useApi.ts'
@@ -43,6 +44,7 @@ export function GardenPage({ id }: { id: string }) {
         <Plantings garden={garden} selected={selected} onSelect={setSelected} onChange={reload} />
         <DeleteGarden garden={garden} />
       </section>
+      <FrostCheckPanel garden={garden} />
       <AddPlanting gardenId={garden.id} onAdded={reload} />
       {planting && <JournalPanel key={planting.id} planting={planting} />}
     </div>
@@ -136,6 +138,162 @@ function Plantings({
           ))}
         </tbody>
       </table>
+    </>
+  )
+}
+
+const POLL_MS = 1_000
+const POLL_LIMIT = 90 // about a minute and a half, then stop asking and say so
+const finished = (c: FrostCheck) => c.status === 'completed' || c.status === 'failed'
+
+/**
+ * Week 06: the frost check is a queued job. Submitting returns at once (202) with the job,
+ * and the panel polls its status until the worker has finished. Nothing here waits on the
+ * work itself, so the page stays usable while the check runs.
+ */
+function FrostCheckPanel({ garden }: { garden: Garden }) {
+  const load = useCallback(() => api.frostChecks(garden.id).then((r) => r.checks), [garden.id])
+  const [recent, reload] = useApi(load)
+  const [lowC, setLowC] = useState('-2')
+  const [current, setCurrent] = useState<FrostCheck | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [stale, setStale] = useState(false)
+
+  // Poll the job while it's queued or processing.
+  useEffect(() => {
+    if (!current || finished(current)) return
+    let polls = 0
+    const timer = setInterval(() => {
+      polls += 1
+      if (polls > POLL_LIMIT) {
+        clearInterval(timer)
+        setStale(true)
+        return
+      }
+      api
+        .frostCheck(current.id)
+        .then(({ check }) => {
+          setCurrent(check)
+          if (finished(check)) reload()
+        })
+        .catch(() => undefined) // a missed poll is retried on the next tick
+    }, POLL_MS)
+    return () => clearInterval(timer)
+  }, [current, reload])
+
+  async function submit(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setError('')
+    setStale(false)
+    const value = Number(lowC)
+    if (lowC.trim() === '' || !Number.isFinite(value)) {
+      setError('Enter the forecast low as a number.')
+      return
+    }
+    setBusy(true)
+    try {
+      const { check } = await api.startFrostCheck(garden.id, value)
+      setCurrent(check)
+      reload()
+    } catch (err) {
+      setError(messageOf(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const running = current !== null && !finished(current)
+  return (
+    <section className="card" aria-labelledby="frost-heading">
+      <h2 id="frost-heading">Frost check</h2>
+      <p className="muted">
+        Enter tonight's forecast low to see which growing plantings it would hurt. The check runs in
+        the background; you can keep using the page.
+      </p>
+      <form onSubmit={(e) => void submit(e)} noValidate>
+        <div className="row">
+          <div className="field">
+            <label htmlFor="low-c">Forecast low (°C)</label>
+            <input
+              id="low-c"
+              inputMode="decimal"
+              value={lowC}
+              aria-describedby={error ? 'low-c-error' : undefined}
+              aria-invalid={error ? true : undefined}
+              onChange={(e) => setLowC(e.target.value)}
+            />
+            {error && (
+              <p className="field-error" id="low-c-error" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+        </div>
+        <div>
+          <button type="submit" disabled={busy || running}>
+            {busy ? 'Sending…' : running ? 'Checking…' : 'Check frost risk'}
+          </button>
+        </div>
+      </form>
+      <div aria-live="polite" className="frost-status">
+        {current && <FrostResult check={current} stale={stale} />}
+      </div>
+      {recent.kind === 'ready' && recent.data.length > 0 && (
+        <details>
+          <summary>Recent checks</summary>
+          <ul className="plain">
+            {recent.data.map((c) => (
+              <li key={c.id}>
+                {new Date(c.createdAt).toLocaleString()}: low {c.lowC} °C, {c.status}
+                {c.result && `, ${c.result.atRisk.length} at risk`}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  )
+}
+
+function FrostResult({ check, stale }: { check: FrostCheck; stale: boolean }) {
+  if (check.status === 'queued' || check.status === 'processing')
+    return (
+      <p>
+        {check.status === 'queued' ? 'Queued' : 'Checking'} for a low of {check.lowC} °C…
+        {stale && ' This is taking longer than usual. It will finish when a worker is free.'}
+      </p>
+    )
+  if (check.status === 'failed') return <p className="form-error">{check.error}</p>
+  const r = check.result
+  if (!r) return null
+  if (r.sheltered)
+    return <p>This garden is {r.gardenKind}, so an outdoor frost won't reach its plantings.</p>
+  if (r.checked === 0) return <p>Nothing is growing here right now, so nothing is at risk.</p>
+  if (r.atRisk.length === 0)
+    return (
+      <p>
+        None of the {r.checked} growing {r.checked === 1 ? 'planting is' : 'plantings are'} at risk
+        at {r.lowC} °C.
+      </p>
+    )
+  return (
+    <>
+      <p>
+        <strong>
+          {r.atRisk.length} of {r.checked} growing plantings at risk
+        </strong>{' '}
+        at {r.lowC} °C. Most exposed first:
+      </p>
+      <ul className="plain">
+        {r.atRisk.map((p) => (
+          <li key={p.plantingId}>
+            {p.crop}
+            {p.label && ` (${p.label})`}: survives to {p.minTempC} °C,{' '}
+            {p.marginC === 0 ? 'right at its limit' : `${p.marginC} °C below its limit`}
+          </li>
+        ))}
+      </ul>
     </>
   )
 }

@@ -1,5 +1,12 @@
 import type { ColumnType, Generated, Insertable, Selectable } from 'kysely'
-import type { FrostTolerance, GardenKind, PlantingStatus, Role } from '@firstfrost/core'
+import type {
+  FrostCheckResult,
+  FrostCheckStatus,
+  FrostTolerance,
+  GardenKind,
+  PlantingStatus,
+  Role,
+} from '@firstfrost/core'
 
 // Hand-written to match migrations/*.sql. Update both together.
 
@@ -50,12 +57,27 @@ export interface PlantingsTable {
   updated_at: ColumnType<Date, never, never>
 }
 
+export interface FrostChecksTable {
+  id: Generated<string>
+  garden_id: string
+  /** numeric comes back from pg as a string; queries cast it to float8. */
+  low_c: ColumnType<string, number, never>
+  status: ColumnType<FrostCheckStatus, FrostCheckStatus | undefined, FrostCheckStatus>
+  attempts: ColumnType<number, never, number>
+  result: ColumnType<FrostCheckResult | null, never, string | null>
+  error: ColumnType<string | null, never, string | null>
+  created_at: ColumnType<Date, never, never>
+  started_at: ColumnType<Date | null, never, Date | null>
+  finished_at: ColumnType<Date | null, never, Date | null>
+}
+
 export interface Database {
   users: UsersTable
   sessions: SessionsTable
   crops: CropsTable
   gardens: GardensTable
   plantings: PlantingsTable
+  frost_checks: FrostChecksTable
 }
 
 export type UserRow = Selectable<UsersTable>

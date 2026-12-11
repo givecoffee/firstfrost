@@ -15,6 +15,6 @@ updates:
         dependency-type: development
   # Base image digests in the Dockerfiles. A new digest is a PR that CI builds and tests.
   - package-ecosystem: docker
-    directories: [/apps/api, /apps/web]
+    directories: [/apps/api, /apps/web, /apps/worker]
     schedule:
       interval: weekly

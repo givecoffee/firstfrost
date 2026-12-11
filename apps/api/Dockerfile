@@ -46,7 +46,8 @@ ENV PATH=/usr/local/bin \
     NODE_ENV=production \
     MIGRATIONS_DIR=/app/migrations
 WORKDIR /app
-# Only the bundle, the runtime deps it leaves external (pg, argon2, pino, mongodb), and the SQL.
+# Only the bundle, the runtime deps it leaves external (pg, argon2, pino, mongodb, amqplib),
+# and the SQL.
 # Files stay owned by root, so the `node` user can run them but not change them.
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /repo/apps/api/dist ./dist

@@ -1,7 +1,8 @@
 # Local development only: lets the API run natively (pnpm dev:api, hot reload)
-# by exposing Postgres and MongoDB on this machine's loopback. Never use this file on the server.
+# by exposing Postgres, MongoDB and RabbitMQ on this machine's loopback. Never use this file
+# on the server.
 #
-#   docker compose -f compose.yaml -f compose.dev.yaml up -d postgres mongo
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres mongo rabbitmq
 
 services:
   postgres:
@@ -16,3 +17,12 @@ services:
       FF_CREATE_TEST_DB: 'true' # firstfrost_test for `pnpm test`; read only on first init
     networks: [data, edge]
     ports: ['127.0.0.1:27018:27017']
+
+  rabbitmq:
+    networks: [data, edge]
+    # AMQP for pnpm dev:api and dev:worker, and the management UI on http://localhost:15673
+    # (log in as ff_admin with secrets/rabbitmq_admin_password).
+    ports: ['127.0.0.1:5673:5672', '127.0.0.1:15673:15672']
+    volumes:
+      # A separate vhost with the same queues for `pnpm test`, which empties it.
+      - ./infra/rabbitmq/test-vhost.json:/etc/rabbitmq/definitions/20-test-vhost.json:ro

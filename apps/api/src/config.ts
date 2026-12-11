@@ -39,6 +39,14 @@ const ConfigSchema = z.object({
     user: required('MONGO_USER'),
     password: required('MONGO_PASSWORD or MONGO_PASSWORD_FILE'),
   }),
+  /** RabbitMQ carries frost-check jobs to the worker (ADR-012). The API may only publish. */
+  rabbit: z.object({
+    host: required('RABBITMQ_HOST'),
+    port: z.coerce.number({ error: 'RABBITMQ_PORT is required' }).int(),
+    vhost: required('RABBITMQ_VHOST'),
+    user: required('RABBITMQ_USER'),
+    password: required('RABBITMQ_PASSWORD or RABBITMQ_PASSWORD_FILE'),
+  }),
   /** Exact origin of the web app, e.g. https://firstfrost.app. Used for the CSRF origin check. */
   appOrigin: z.url({ error: 'APP_ORIGIN must be a full origin like http://localhost:5173' }),
   /** Secure cookies + __Host- prefix. Must be true in production (HTTPS). */
@@ -84,6 +92,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       database: env.MONGO_DB,
       user: env.MONGO_USER,
       password: secret('MONGO_PASSWORD', env),
+    },
+    rabbit: {
+      host: env.RABBITMQ_HOST,
+      port: env.RABBITMQ_PORT,
+      vhost: env.RABBITMQ_VHOST,
+      user: env.RABBITMQ_USER,
+      password: secret('RABBITMQ_PASSWORD', env),
     },
     appOrigin: env.APP_ORIGIN,
     cookieSecure: bool(env.COOKIE_SECURE),

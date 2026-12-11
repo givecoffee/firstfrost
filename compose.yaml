@@ -4,14 +4,16 @@
 #   edge  172.31.10.0/24  public tier. Only the load balancer, which publishes 127.0.0.1:8081
 #                         for Caddy on the host (and the Cloudflare Tunnel behind it).
 #   app   172.31.20.0/24  private tier, internal. The load balancer and the API replicas.
-#   data  172.31.30.0/24  data tier, internal. Postgres, MongoDB, the migrator and the API.
+#   data  172.31.30.0/24  data tier, internal. Postgres, MongoDB, RabbitMQ, the migrator,
+#                         the API and the worker.
 # The load balancer is the only container on both a public and a private network. The API
 # publishes no port, so nothing outside Docker can reach a replica except through it.
 # Nothing listens on a public interface. Docker-published ports bypass UFW, so
 # binding to 127.0.0.1 is what actually keeps them private.
 #
-# Images (ADR-010): firstfrost-api (API and migrator) and firstfrost-web (the web app and
-# the load balancer in one Caddy). `docker compose build` makes both; FF_TAG names the
+# Images (ADR-010): firstfrost-api (API and migrator), firstfrost-worker (the frost-check
+# consumer, ADR-012) and firstfrost-web (the web app and the load balancer in one Caddy).
+# `docker compose build` makes all three; FF_TAG names the
 # build, GIT_SHA is shown in /api/healthz. Every service has CPU and memory limits, and
 # restart: unless-stopped brings back a container that crashes or is killed.
 
@@ -36,6 +38,14 @@ secrets:
     file: ./secrets/mongo_migrator_password
   mongo_app_password:
     file: ./secrets/mongo_app_password
+  rabbitmq_users:
+    file: ./secrets/rabbitmq_users.json
+  rabbitmq_admin_password:
+    file: ./secrets/rabbitmq_admin_password
+  rabbitmq_api_password:
+    file: ./secrets/rabbitmq_api_password
+  rabbitmq_worker_password:
+    file: ./secrets/rabbitmq_worker_password
 
 networks:
   edge:
@@ -61,6 +71,7 @@ networks:
 volumes:
   pgdata: {}
   mongodata: {}
+  rabbitmqdata: {}
 
 x-api-image: &api-image
   image: firstfrost-api:${FF_TAG:-local}
@@ -132,6 +143,41 @@ services:
       retries: 12
       start_period: 10s
 
+  # Frost-check jobs (ADR-012). Same tier as the databases. Users, permissions and the
+  # queues come from definition files at boot (infra/rabbitmq), not from the apps.
+  rabbitmq:
+    image: rabbitmq:4.4-management-alpine@sha256:e9c134e8b52728c318298028ece105cee663df795de370155869843fcdd04a1a
+    <<: *hardened
+    # The node's name comes from the hostname, and its data folder is named after the node.
+    # A fixed hostname keeps the same folder, and the queued jobs in it, when the container
+    # is recreated. With the random default, a recreated broker starts empty.
+    hostname: rabbitmq
+    # The image's own rabbitmq user (uid 100), so the entrypoint never needs root to switch.
+    user: '100:101'
+    secrets:
+      - source: rabbitmq_users
+        target: /etc/rabbitmq/definitions/00-users.json
+      - rabbitmq_admin_password # for scripts/mq-qa.sh, which runs rabbitmqadmin in here
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-firstfrost.conf:ro
+      - ./infra/rabbitmq/topology.json:/etc/rabbitmq/definitions/10-topology.json:ro
+    networks: [data]
+    deploy:
+      resources:
+        limits: { cpus: '1.0', memory: 512M, pids: 200 }
+        reservations: { cpus: '0.1', memory: 128M }
+    restart: unless-stopped
+    healthcheck:
+      # Healthy only once the AMQP and management listeners accept connections, which is
+      # after the definitions (users and queues) have loaded.
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    stop_grace_period: 30s
+
   migrate:
     <<: [*api-image, *hardened]
     command: ['node', 'dist/db/migrate.js']
@@ -172,13 +218,18 @@ services:
       MONGO_DB: firstfrost
       MONGO_USER: ff_app
       MONGO_PASSWORD_FILE: /run/secrets/mongo_app_password
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: /
+      RABBITMQ_USER: ff_api
+      RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_api_password
       # Required, no defaults: compose refuses to start if these aren't set in the shell or .env
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://firstfrost.app}
       COOKIE_SECURE: ${COOKIE_SECURE:?set COOKIE_SECURE=true for HTTPS}
       # The load balancer overwrites X-Forwarded-For with the address it saw, so this is
       # safe here. On the server, set cf-connecting-ip (the visitor, not the host Caddy).
       TRUST_PROXY_HEADER: ${TRUST_PROXY_HEADER:-x-forwarded-for}
-    secrets: [db_app_password, mongo_app_password]
+    secrets: [db_app_password, mongo_app_password, rabbitmq_api_password]
     # No `ports`: the replicas are reachable only on the private app network.
     networks: [app, data]
     deploy:
@@ -202,6 +253,44 @@ services:
       retries: 3
     # Docker stops a replica with SIGTERM; the API finishes in-flight requests and closes
     # its pool (server.ts). 15s covers its own 10s cut-off before Docker sends SIGKILL.
+    stop_grace_period: 15s
+
+  # Consumes frost-check jobs (ADR-012). Data network only: it talks to Postgres and
+  # RabbitMQ and nothing else, and nothing connects to it.
+  worker:
+    image: firstfrost-worker:${FF_TAG:-local}
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+      args: { GIT_SHA: '${GIT_SHA:-dev}' }
+    <<: *hardened
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: firstfrost
+      DB_USER: ff_app
+      DB_PASSWORD_FILE: /run/secrets/db_app_password
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: /
+      WORKER_RABBITMQ_USER: ff_worker
+      WORKER_RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_worker_password
+      WORKER_PREFETCH: 1
+      # The simulated slow part of a check, so a demo can watch jobs queue up.
+      WORK_DELAY_MS: ${WORK_DELAY_MS:-3000}
+    secrets: [db_app_password, rabbitmq_worker_password]
+    networks: [data]
+    deploy:
+      replicas: ${WORKER_REPLICAS:-1}
+      resources:
+        limits: { cpus: '0.5', memory: 192M, pids: 100 }
+        reservations: { cpus: '0.05', memory: 64M }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+    # SIGTERM: the worker stops taking jobs and finishes the one in hand (index.ts), within
+    # its own 12 s cut-off. A job it can't finish was never acknowledged, so it is redelivered.
     stop_grace_period: 15s
 
   # The edge: serves the built web app and load-balances /api (infra/caddy/Caddyfile).

@@ -4,7 +4,7 @@
 
 A local-first garden tracker for indoor and outdoor growing, from soil beds to hydroponic systems. It works offline, syncs across devices, and warns you before frost reaches the plants that can't take it.
 
-> Status: v0.1 foundation, accounts with role-based access (AD371 Week 02), three network tiers behind a load balancer (Week 03), production container images (Week 04), and gardens, plantings and planting journals across Postgres and MongoDB (Week 05). Progress is tracked in [milestones](https://github.com/givecoffee/firstfrost/milestones).
+> Status: v0.1 foundation, accounts with role-based access (AD371 Week 02), three network tiers behind a load balancer (Week 03), production container images (Week 04), gardens, plantings and planting journals across Postgres and MongoDB (Week 05), and frost checks that run in the background through RabbitMQ (Week 06). Progress is tracked in [milestones](https://github.com/givecoffee/firstfrost/milestones).
 
 ## Stack
 
@@ -15,6 +15,7 @@ A local-first garden tracker for indoor and outdoor growing, from soil beds to h
 | Auth    | Own server-side sessions, Argon2id              | Revocable instantly, every line auditable ([ADR-005](docs/adr/0005-own-server-side-sessions.md))                         |
 | Data    | PostgreSQL 18 + Kysely, plain SQL migrations    | Parameterized queries, readable SQL ([ADR-006](docs/adr/0006-kysely-and-plain-sql-migrations.md))                        |
 | Journal | MongoDB 8.3                                     | Per-planting history with a different shape per entry ([ADR-011](docs/adr/0011-polyglot-persistence.md))                 |
+| Queue   | RabbitMQ 4.4 (quorum queues) + a worker         | Frost checks answer at once and run in the background ([ADR-012](docs/adr/0012-queued-frost-checks.md))                  |
 | Shared  | `packages/core`: domain rules and zod schemas   | The form, the API and the worker use the same rules                                                                      |
 | Runtime | Docker Compose behind Cloudflare Tunnel + Caddy | No inbound web ports on the server; Compose over Kubernetes in [ADR-010](docs/adr/0010-production-images-and-compose.md) |
 
@@ -63,12 +64,13 @@ Security boundaries, outside in:
 
 ### Containers
 
-Two images, both built from the repo root, both non-root, both with their own health check. Details and measurements: [ADR-010](docs/adr/0010-production-images-and-compose.md).
+Three images, all built from the repo root, all non-root, each with its own health check. Details and measurements: [ADR-010](docs/adr/0010-production-images-and-compose.md).
 
-| Image            | Dockerfile            | Runtime                                                          | Size   | User             | Used by          |
-| ---------------- | --------------------- | ---------------------------------------------------------------- | ------ | ---------------- | ---------------- |
-| `firstfrost-api` | `apps/api/Dockerfile` | `scratch` with only `node` and its 4 libraries; no shell, no npm | 237 MB | `node` (1000)    | `api`, `migrate` |
-| `firstfrost-web` | `apps/web/Dockerfile` | `caddy:2.10-alpine` with the built app and the Caddyfile         | 83 MB  | `nobody` (65534) | `lb`             |
+| Image               | Dockerfile               | Runtime                                                          | Size        | User             | Used by          |
+| ------------------- | ------------------------ | ---------------------------------------------------------------- | ----------- | ---------------- | ---------------- |
+| `firstfrost-api`    | `apps/api/Dockerfile`    | `scratch` with only `node` and its 4 libraries; no shell, no npm | 237 MB      | `node` (1000)    | `api`, `migrate` |
+| `firstfrost-web`    | `apps/web/Dockerfile`    | `caddy:2.10-alpine` with the built app and the Caddyfile         | 83 MB       | `nobody` (65534) | `lb`             |
+| `firstfrost-worker` | `apps/worker/Dockerfile` | `scratch` with `node`, the worker bundle and `amqplib`           | built in CI | `node` (1000)    | `worker`         |
 
 - **Base images** are pinned by digest (`node:26-alpine@sha256:…`, `caddy:2.10-alpine@sha256:…`); Dependabot proposes new digests.
 - **Build stages** copy the package files and install before copying the source, so a code change doesn't reinstall dependencies. `.dockerignore` keeps secrets, `.env` and every `node_modules` out of the build (288 MB down to 0.5 MB).
@@ -78,36 +80,62 @@ Two images, both built from the repo root, both non-root, both with their own he
 
 ## API
 
-| Method | Path                                          | Access | Notes                                                                |
-| ------ | --------------------------------------------- | ------ | -------------------------------------------------------------------- |
-| GET    | `/api/healthz`                                | public | `checks.postgres` and `checks.mongo`; 503 only when Postgres is down |
-| GET    | `/api/auth/session`                           | public | `{ user }` or `{ user: null }`                                       |
-| POST   | `/api/auth/register`                          | public | Always creates role `user`. Rate-limited                             |
-| POST   | `/api/auth/login`                             | public | Generic 401 for any bad credentials. Rate-limited                    |
-| POST   | `/api/auth/logout`                            | user   | Deletes the session server-side                                      |
-| GET    | `/api/me`                                     | user   | 401 when logged out                                                  |
-| GET    | `/api/admin/users`                            | admin  | 403 for users. Never returns hashes                                  |
-| GET    | `/api/admin/stats`                            | admin  | Account and session counts                                           |
-| GET    | `/api/crops`                                  | user   | Reference list: frost tolerance and minimum temperature              |
-| GET    | `/api/gardens`                                | user   | Your gardens, with planting counts                                   |
-| POST   | `/api/gardens`                                | user   | Creates a garden and any first plantings in one transaction          |
-| GET    | `/api/gardens/:id`                            | user   | The garden with its plantings and crops (one join)                   |
-| PATCH  | `/api/gardens/:id`                            | user   | Rename (journals pick up the new name) or change kind                |
-| DELETE | `/api/gardens/:id`                            | user   | Cascades to plantings in Postgres, then removes their journals       |
-| POST   | `/api/gardens/:id/plantings`                  | user   | 400 with a field message for an unknown crop                         |
-| PATCH  | `/api/plantings/:id`                          | user   | Partial update; fields you leave out stay as they are                |
-| DELETE | `/api/plantings/:id`                          | user   | Also removes its journal                                             |
-| GET    | `/api/journals`                               | user   | Your journals, newest first, without their entries                   |
-| POST   | `/api/plantings/:id/journal`                  | user   | Starts the MongoDB journal; 409 if it exists                         |
-| GET    | `/api/plantings/:id/journal`                  | user   | The whole journal in one read                                        |
-| DELETE | `/api/plantings/:id/journal`                  | user   | Removes the journal, keeps the planting                              |
-| POST   | `/api/plantings/:id/journal/entries`          | user   | water, feed, observe, harvest or frost; 409 at 500 entries           |
-| PATCH  | `/api/plantings/:id/journal/entries/:entryId` | user   | Edits an entry's note                                                |
-| DELETE | `/api/plantings/:id/journal/entries/:entryId` | user   |                                                                      |
+| Method | Path                                          | Access | Notes                                                                                |
+| ------ | --------------------------------------------- | ------ | ------------------------------------------------------------------------------------ |
+| GET    | `/api/healthz`                                | public | `checks.postgres`, `checks.mongo`, `checks.rabbitmq`; 503 only when Postgres is down |
+| GET    | `/api/auth/session`                           | public | `{ user }` or `{ user: null }`                                                       |
+| POST   | `/api/auth/register`                          | public | Always creates role `user`. Rate-limited                                             |
+| POST   | `/api/auth/login`                             | public | Generic 401 for any bad credentials. Rate-limited                                    |
+| POST   | `/api/auth/logout`                            | user   | Deletes the session server-side                                                      |
+| GET    | `/api/me`                                     | user   | 401 when logged out                                                                  |
+| GET    | `/api/admin/users`                            | admin  | 403 for users. Never returns hashes                                                  |
+| GET    | `/api/admin/stats`                            | admin  | Account and session counts                                                           |
+| GET    | `/api/crops`                                  | user   | Reference list: frost tolerance and minimum temperature                              |
+| GET    | `/api/gardens`                                | user   | Your gardens, with planting counts                                                   |
+| POST   | `/api/gardens`                                | user   | Creates a garden and any first plantings in one transaction                          |
+| GET    | `/api/gardens/:id`                            | user   | The garden with its plantings and crops (one join)                                   |
+| PATCH  | `/api/gardens/:id`                            | user   | Rename (journals pick up the new name) or change kind                                |
+| DELETE | `/api/gardens/:id`                            | user   | Cascades to plantings in Postgres, then removes their journals                       |
+| POST   | `/api/gardens/:id/plantings`                  | user   | 400 with a field message for an unknown crop                                         |
+| PATCH  | `/api/plantings/:id`                          | user   | Partial update; fields you leave out stay as they are                                |
+| DELETE | `/api/plantings/:id`                          | user   | Also removes its journal                                                             |
+| GET    | `/api/journals`                               | user   | Your journals, newest first, without their entries                                   |
+| POST   | `/api/plantings/:id/journal`                  | user   | Starts the MongoDB journal; 409 if it exists                                         |
+| GET    | `/api/plantings/:id/journal`                  | user   | The whole journal in one read                                                        |
+| DELETE | `/api/plantings/:id/journal`                  | user   | Removes the journal, keeps the planting                                              |
+| POST   | `/api/plantings/:id/journal/entries`          | user   | water, feed, observe, harvest or frost; 409 at 500 entries                           |
+| PATCH  | `/api/plantings/:id/journal/entries/:entryId` | user   | Edits an entry's note                                                                |
+| DELETE | `/api/plantings/:id/journal/entries/:entryId` | user   |                                                                                      |
+| POST   | `/api/gardens/:id/frost-checks`               | user   | `{ "lowC": -2 }`. 202 with `Location` at once; 503 if the queue refuses; 20 a minute |
+| GET    | `/api/gardens/:id/frost-checks`               | user   | The garden's last checks, newest first                                               |
+| GET    | `/api/frost-checks/:id`                       | user   | `queued`, `processing`, `completed` with the plants at risk, or `failed`             |
 
 Writes must be `Content-Type: application/json` (415 otherwise), except a `DELETE` with no body. Together with the Origin check and the `SameSite=Lax` cookie, that is the CSRF defense. Another account's garden, planting or journal answers 404, never 403, so ids can't be probed.
 
-## Data
+## Frost checks (Week 06)
+
+Checking a garden against a forecast low reads every planting and its crop, so it runs in the background. The API saves the request, hands it to RabbitMQ and answers `202 Accepted` in a few milliseconds; the page polls the job until the worker has finished. Design and trade-offs: [ADR-012](docs/adr/0012-queued-frost-checks.md).
+
+```mermaid
+flowchart LR
+  W[Web: Check frost risk] -->|POST, 202 + Location| A[api]
+  A -->|1. row status queued| PG[(Postgres<br/>frost_checks)]
+  A -->|2. publish, confirmed, persistent| X{{frost.jobs}}
+  X --> Q[[frost.checks<br/>quorum queue]]
+  Q -->|prefetch 1, manual ack| K[worker]
+  K -->|claim, compute, completed| PG
+  K -->|transient error, tries 1-2| R{{frost.retry}}
+  R --> RQ[[frost.checks.retry<br/>5 s delay]]
+  RQ -->|back after the delay| X
+  K -->|bad message or 3rd failure| D[[frost.checks.dead<br/>dead letters]]
+  W -->|GET /api/frost-checks/:id every second| A
+```
+
+- **Three broker users.** `ff_api` can only publish to `frost.jobs`, `ff_worker` can only read `frost.checks` and publish to `frost.retry`, and `ff_admin` is for the management UI. Passwords come from `scripts/init-secrets.sh`, like the database ones.
+- **Nothing is lost on a restart.** Queues are quorum queues and messages are persistent. The API waits for the broker's confirm before it answers 202; if the broker is down, the job is marked failed and the API answers 503 with `Retry-After`.
+- **Each job runs once.** The worker acks only after the result is written, and it claims a job only while it is `queued` or `processing`, so a message delivered twice does nothing the second time.
+- **Retries, then a dead-letter queue.** A database error gets two more tries five seconds apart through `frost.checks.retry`. After the third failure, or for a message that can't be read, the job is marked failed and the message goes to `frost.checks.dead` for a person to look at.
+- **Back-pressure.** The work queue and the retry queue each hold at most 10,000 messages and refuses new ones past that, which the API turns into a 503.
 
 Gardens and plantings are relational, so they live in Postgres in third normal form. Each planting's journal is a history whose entries differ in shape, read as one unit, so it is one MongoDB document. Why, and what happens across the two: [ADR-011](docs/adr/0011-polyglot-persistence.md).
 
@@ -185,14 +213,15 @@ pnpm install
 # 1. Generate DB passwords into ./secrets and create .env (both gitignored)
 sh scripts/init-secrets.sh
 
-# 2. Start Postgres and MongoDB for local dev (loopback ports 5433 and 27018, plus test databases)
-docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres mongo
+# 2. Start Postgres, MongoDB and RabbitMQ for local dev (loopback ports 5433, 27018, 5673; UI on 15673)
+docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres mongo rabbitmq
 
 # 3. Create the tables, and the journal collection with its validator and indexes
 pnpm migrate
 
-# 4. Run the API and the web app (two terminals)
+# 4. Run the API, the worker and the web app (three terminals, or `pnpm dev` for all three)
 pnpm dev:api        # http://127.0.0.1:8080
+pnpm dev:worker     # runs frost checks from the queue
 pnpm dev:web        # http://localhost:5173  ← open this one
 
 # 5. Make an admin (after registering that email in the app)
@@ -205,7 +234,7 @@ Open **http://localhost:5173**, not 127.0.0.1. The API checks the request Origin
 | ---------------- | ------------------------------------------------------------------------ |
 | `pnpm check`     | Format check, lint, typecheck, and all tests (needs the dev Postgres up) |
 | `pnpm test:unit` | Unit tests only, no database needed                                      |
-| `pnpm test`      | Unit tests plus API integration tests against `firstfrost_test`          |
+| `pnpm test`      | Unit tests, then API and worker integration tests (needs the dev stack)  |
 | `pnpm build`     | Production builds of the API bundle and the web app                      |
 
 ### Full stack in containers (what the server runs)
@@ -218,7 +247,7 @@ Requires Docker 28 or newer (for the isolated networks).
 export FF_TAG=1.0.0 GIT_SHA=$(git rev-parse --short HEAD)
 export APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true
 
-docker compose build                  # build firstfrost-api and firstfrost-web
+docker compose build                  # build firstfrost-api, firstfrost-web and firstfrost-worker
 docker image ls 'firstfrost-*'        # sizes and tags
 docker compose up -d --wait           # start everything, wait until healthy
 open http://localhost:8081            # the app (or visit it in a browser)
@@ -228,6 +257,7 @@ docker compose up -d --scale api=3 --wait   # scale; the load balancer finds new
 sh scripts/container-qa.sh            # Week 04 checks: images, users, endpoints, scaling, self-healing, limits
 sh scripts/lb-qa.sh                   # Week 03 checks: distribution, failover, isolation
 sh scripts/data-qa.sh                 # Week 05 checks: SQL and MongoDB CRUD, constraints, isolation
+sh scripts/mq-qa.sh                   # Week 06 checks: 202 timing, burst, worker stopped and restarted, dead letters
 
 # Ship a new version without dropping requests
 export FF_TAG=1.0.1 GIT_SHA=$(git rev-parse --short HEAD) && docker compose build
@@ -304,6 +334,26 @@ Steps and video timing are in [docs/qa/week-05.md](docs/qa/week-05.md). `sh scri
 | Another account gets 404 for every garden, planting and journal route     | ✅                                   |               |
 | Whole script                                                              | ✅ 36/36 (plus 63 API tests)         |               |
 | DevTools and the UI heuristics                                            | yours to check                       |               |
+
+## QA checklist (Week 06)
+
+Steps and video timing are in [docs/qa/week-06.md](docs/qa/week-06.md). `sh scripts/mq-qa.sh` runs the queue checks against a live stack; CI runs it on every pull request. The worker test suite covers the failure paths with a real broker.
+
+| Check                                                                        | Automated (Claude's runs, Dec 11)                 | Manual result |
+| ---------------------------------------------------------------------------- | ------------------------------------------------- | ------------- |
+| POST answers 202 with `Location` well before the work is done                | ✅ 68 ms against the dev stack; test limit 500 ms |               |
+| Message is persistent and versioned, with the request id                     | ✅ API test                                       |               |
+| Worker completes the job; the result lists the plants at risk                | ✅ worker test and end-to-end run                 |               |
+| Burst of 5 checks: queue depth rises, then drains in order                   | ✅ worker test; `mq-qa.sh` 2a–2b                  |               |
+| Worker stopped: jobs wait in the queue; restarted: they finish               | ✅ `mq-qa.sh` 3a–3d                               |               |
+| Worker killed mid-job: the message is delivered again, the job finishes once | ✅ worker test (attempts 2)                       |               |
+| Duplicate delivery does nothing the second time                              | ✅ worker test                                    |               |
+| Transient failure retried; after 3 tries the job fails and goes to the DLQ   | ✅ worker test                                    |               |
+| Unreadable message goes straight to the DLQ                                  | ✅ worker test                                    |               |
+| Broker down: 503 with `Retry-After`, healthz shows `rabbitmq: unavailable`   | ✅ API test                                       |               |
+| Another account gets 404; more than 20 checks a minute gets 429              | ✅ API test                                       |               |
+| Management UI: queue depth, consumers, message rates                         | yours to check                                    |               |
+| DevTools: 202 then the polling requests, clean console                       | yours to check                                    |               |
 
 ## Conventions
 
