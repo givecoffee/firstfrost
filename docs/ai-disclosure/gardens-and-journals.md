@@ -1,16 +1,10 @@
-# AI disclosure: Week 05 (Polyglot persistence)
+# AI disclosure: Gardens, plantings and journals
 
 ## How it was built
 
-The design source for the relational side is my FirstFrost backend brief (v3) and Design Decisions: Postgres as the source of truth, UUID keys, foreign keys with explicit delete rules, CHECK constraints, `updated_at` triggers and least-privilege access. The week's course requirement was polyglot persistence: a relational store and a NoSQL store, each used for what it does best. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/45-gardens-polyglot`, ran the tests and the data QA script against real Postgres and MongoDB in its workspace, and opened the pull request.
+The design source for the relational side is my FirstFrost backend brief (v3) and Design Decisions: Postgres as the source of truth, UUID keys, foreign keys with explicit delete rules, CHECK constraints, `updated_at` triggers and least-privilege access. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/45-gardens-polyglot`, ran the tests and the data QA script against real Postgres and MongoDB in its workspace, and opened the pull request.
 
-Claude proposed these and I reviewed and kept them ([ADR-011](../adr/0011-polyglot-persistence.md)): MongoDB as the second store, the gardens, plantings and crops model, journals embedded per planting, UUIDv7 keys, and the size caps. The gardens and plantings model departs from my spaces, plants and logs model in the backend brief; the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#week-05) gives both. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). My own review is below.
-
-## Prompts
-
-The implementation prompts are on the [AI disclosure page](../AI-DISCLOSURE.md#prompts). None were specific to this stage.
-
-<!-- Add any later prompts here, verbatim, including ones you give a coding agent. -->
+Claude proposed these and I reviewed and kept them ([ADR-011](../adr/0011-polyglot-persistence.md)): MongoDB as the second store, the gardens, plantings and crops model, journals embedded per planting, UUIDv7 keys, and the size caps. The gardens and plantings model departs from my spaces, plants and logs model in the backend brief; the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#gardens-and-journals) gives both. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). My own review is below.
 
 ## What the AI produced
 
@@ -22,14 +16,14 @@ The implementation prompts are on the [AI disclosure page](../AI-DISCLOSURE.md#p
 - The Gardens and garden pages in `apps/web`
 - `compose.yaml` and `compose.dev.yaml` (the `mongo` service), `scripts/init-secrets.sh`, `.env.example`
 - `apps/api/test/gardens.test.ts` (33 tests) and `scripts/data-qa.sh` (36 checks, also run in CI)
-- ADR-011, the README sections, [docs/qa/week-05.md](../qa/week-05.md) and this file
+- ADR-011, the README sections, [docs/qa/gardens-and-journals.md](../qa/gardens-and-journals.md) and this file
 
 ## Flaws, hallucinations and fixes I found
 
 <!--
 Write this section yourself, from your own review, with only what you actually found.
 
-Use the brief's audit questions:
+Checklist:
 - Normalization: is every table in 3NF? Is any fact stored in two places?
 - Foreign keys: does every relationship have one, and is each ON DELETE rule what you want?
 - Indexes: is every foreign key indexed? Does each index match a real query?
@@ -57,4 +51,4 @@ Claude's own notes from building and testing this, kept separate from my finding
 
 ## How it was tested
 
-The dev Postgres and MongoDB from `compose.dev.yaml`, as the same least-privilege users the API uses in production. `pnpm --filter @firstfrost/api test`: 63 tests (30 from Weeks 02 to 04, 33 new). `scripts/data-qa.sh` against the API running natively: 36 of 36 checks passed. The container images couldn't be built in Claude's workspace (package downloads fail certificate checks there), so the full-stack run of `data-qa.sh` is CI's `containers` job. The web pages were type-checked, linted and built, but not opened in a browser.
+The dev Postgres and MongoDB from `compose.dev.yaml`, as the same least-privilege users the API uses in production. `pnpm --filter @firstfrost/api test`: 63 tests (30 earlier, 33 new). `scripts/data-qa.sh` against the API running natively: 36 of 36 checks passed. The container images couldn't be built in Claude's workspace (package downloads fail certificate checks there), so the full-stack run of `data-qa.sh` is CI's `containers` job. The web pages were type-checked, linted and built, but not opened in a browser.

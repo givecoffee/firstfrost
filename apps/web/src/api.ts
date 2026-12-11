@@ -102,7 +102,7 @@ export const api = {
     request<{ checks: FrostCheck[] }>('GET', `/gardens/${gardenId}/frost-checks`),
   frostCheck: (id: string) => request<{ check: FrostCheck }>('GET', `/frost-checks/${id}`),
 
-  // Nightly lows through the API's Valkey cache (Week 07).
+  // Nightly lows through the API's Valkey cache (ADR-013).
   forecast: (gardenId: string) =>
     request<{ forecast: Forecast; cache: CacheOutcome }>('GET', `/gardens/${gardenId}/forecast`),
 }

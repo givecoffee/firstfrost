@@ -1,5 +1,5 @@
 #!/bin/sh
-# Week 08 QA for logs, metrics and alerts (ADR-014). Checks that the API writes one JSON
+# QA for logs, metrics and alerts (ADR-014). Checks that the API writes one JSON
 # line per request with the fields an on-call person searches by, that an error is logged
 # with its type and a stack that points at the source, that Prometheus scrapes every
 # replica, that a burst of real errors and slow requests makes the alerts go pending, then

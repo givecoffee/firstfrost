@@ -1,5 +1,5 @@
 #!/bin/sh
-# Week 06 QA for the queued frost checks (ADR-012): the API answers 202 at once, the worker
+# QA for the queued frost checks (ADR-012): the API answers 202 at once, the worker
 # does the work, and a stopped worker loses nothing. Drives the real API with curl and reads
 # queue depths from the broker. Prints PASS or FAIL per check and exits non-zero if any
 # check fails. Needs curl and jq, and the full stack (docker compose up -d --wait).

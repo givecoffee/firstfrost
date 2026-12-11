@@ -1,7 +1,7 @@
 /**
- * Week 08: logs and metrics (ADR-014). Runs the real app with stand-ins for the backing
+ * Logs and metrics (ADR-014). Runs the real app with stand-ins for the backing
  * services: every request here stops before a database is needed. Each describe block
- * maps to a line of docs/qa/week-08.md.
+ * maps to a line of docs/qa/logs-metrics-and-alerts.md.
  */
 import { randomUUID } from 'node:crypto'
 import { Writable } from 'node:stream'

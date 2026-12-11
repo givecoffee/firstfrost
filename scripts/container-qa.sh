@@ -1,5 +1,5 @@
 #!/bin/sh
-# Week 04 QA for the container images and the Compose stack: image size and user, endpoints,
+# QA for the container images and the Compose stack: image size and user, endpoints,
 # scaling to 3, self-healing, and resource limits. Run against the full stack after
 # `docker compose build` and `docker compose up -d --wait`. Prints PASS or FAIL per check and
 # exits non-zero if any check fails. Leaves the stack at the replica count it found.

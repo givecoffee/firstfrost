@@ -8,7 +8,7 @@ FirstFrost's frost check takes tonight's low as a number the gardener types in. 
 
 The API runs as several replicas behind the Caddy load balancer (ADR-009, ADR-010). A cache inside one replica's memory would give each replica its own copy: one replica answers from a fresh forecast, the next from nothing, and the copies drift apart as replicas come and go. The cache has to be shared.
 
-The Week 07 brief asks for exactly this pair: an external cache using the Cache-Aside pattern with an explicit TTL and a hit/miss header, and replicas that scale out under load and back in afterwards, with CPU requests set and a scale-down cooldown so they don't flap.
+The requirements are exactly this pair: an external cache using the Cache-Aside pattern with an explicit TTL and a hit/miss header, and replicas that scale out under load and back in afterwards, with CPU requests set and a scale-down cooldown so they don't flap.
 
 ## Decision
 
@@ -28,7 +28,7 @@ flowchart LR
 
 ### The cache: Valkey, cache-aside, a TTL on every key
 
-- **Valkey 9.2**, pinned by digest, as the `valkey` service on the private `data` network. Valkey is the Linux Foundation's fork of Redis 7.2, under the BSD licence; Redis itself moved to a licence that isn't open source in 2024, and AGPL only since 8.0. Valkey speaks the same protocol, so `valkey-cli` and any Redis client work unchanged, and the brief's "Redis" requirement is met by the protocol, not the brand.
+- **Valkey 9.2**, pinned by digest, as the `valkey` service on the private `data` network. Valkey is the Linux Foundation's fork of Redis 7.2, under the BSD licence; Redis itself moved to a licence that isn't open source in 2024, and AGPL only since 8.0. Valkey speaks the same protocol, so `valkey-cli` and any Redis client work unchanged, and a "Redis" requirement is met by the protocol, not the brand.
 - **Cache-aside** in `apps/api/src/forecast/service.ts`: read the key; on a hit, return it with `X-Cache: HIT`; on a miss, ask the source, store the answer with `SET key value EX ttl`, and return it with `X-Cache: MISS`. The `Server-Timing` header gives the cache read and the source call separately, so DevTools shows where the time went.
 - **The key is the place, not the garden**: `forecast:v1:{lat}:{lon}` with the location rounded to 0.1° (about 11 km). Every garden in the same cell shares one entry, so ten neighbours cost one upstream call. The `v1` lets a change to the stored shape start from an empty cache without a flush.
 - **TTL**: `FORECAST_TTL_SECONDS` (900, 15 minutes) plus up to 10% random jitter, so keys written together don't all expire together and send a burst of misses at once. The weather models behind Open-Meteo update every hour or few hours, so 15 minutes is fresh enough for a frost warning and cuts upstream calls by roughly 15 times for a busy cell.
@@ -71,12 +71,12 @@ The API sets `NODE_USE_ENV_PROXY=1` and `HTTPS_PROXY=http://egress:3128`, so Nod
 
 `FORECAST_SOURCE` picks where lows come from:
 
-- `open-meteo` (the default in Compose): the daily `temperature_2m_min` for 7 days, in the location's time zone, validated with zod before it's trusted. Open-Meteo's free tier needs no key and allows 10,000 calls a day, **for non-commercial use only**. That fits a course project and a portfolio demo. Selling FirstFrost would need their paid plan or another source, which is a change to one file (`source.ts`).
-- `simulated` (CI and offline demos): deterministic lows from the latitude, with a fixed 500 ms delay, which is the brief's "expensive operation". CI never depends on a third party being up, and a miss is reliably slow enough to see.
+- `open-meteo` (the default in Compose): the daily `temperature_2m_min` for 7 days, in the location's time zone, validated with zod before it's trusted. Open-Meteo's free tier needs no key and allows 10,000 calls a day, **for non-commercial use only**. That fits a personal project and a portfolio demo. Selling FirstFrost would need their paid plan or another source, which is a change to one file (`source.ts`).
+- `simulated` (CI and offline demos): deterministic lows from the latitude, with a fixed 500 ms delay, which stands in for an expensive operation. CI never depends on a third party being up, and a miss is reliably slow enough to see.
 
 ### Autoscaling: an HPA for Compose
 
-The brief allows Kubernetes HPA or Docker Compose with a scaling script. FirstFrost runs on Compose (ADR-010), so `tools/autoscaler` is a small HPA for one Compose service, written to behave like the real one:
+Either the Kubernetes HPA or Docker Compose with a scaling script would meet the requirements. FirstFrost runs on Compose (ADR-010), so `tools/autoscaler` is a small HPA for one Compose service, written to behave like the real one:
 
 - **Resource requests**: each `api` replica reserves 0.5 CPU and is limited to 0.5 CPU. The autoscaler reads the reservation from `docker compose config` and measures each replica's CPU (`docker stats`) against it, the way the HPA measures against a pod's request. Setting the reservation equal to the limit keeps utilization between 0 and 100%; with a lower reservation a busy replica would read 400%.
 - **The formula is the HPA's**: `desired = ceil(current × average utilization / target)`, target 50%, with a 10% tolerance band so small wobbles do nothing, clamped to 2–6 replicas.
@@ -104,10 +104,10 @@ The k6 script in `loadtest/forecast.js` is the traffic spike. `scripts/scale-qa.
 
 ## Alternatives considered
 
-- **An in-memory `Map` in each replica**: the anti-pattern the brief warns about. Each replica would hold different data, and scaling would multiply upstream calls.
+- **An in-memory `Map` in each replica**: a known anti-pattern. Each replica would hold different data, and scaling would multiply upstream calls.
 - **Redis 8 (AGPL)**: works the same, but the licence change is the reason Valkey exists, and the major Linux distributions and cloud providers moved to Valkey. Nothing FirstFrost uses differs.
 - **Memcached**: no ACLs or per-key TTL inspection on the CLI, and no data types beyond strings. Valkey's ACLs are what make the least-privilege user possible.
 - **Caching in Postgres**: one less service, but a forecast read would cost a database round trip and every miss would be a write; the point of the cache is to keep that load off the database.
 - **Kubernetes HPA on Minikube**: the real thing, but a second runtime to install and explain for one service, when production is Compose (ADR-010). The autoscaler here uses the same formula, window and tolerance, so moving to Kubernetes later means writing the HPA manifest, not rethinking the policy.
-- **Scaling on request rate instead of CPU**: closer to what users feel, but needs a metrics pipeline (Prometheus) that the stack doesn't have yet. CPU is what the brief and the HPA's default use.
+- **Scaling on request rate instead of CPU**: closer to what users feel, but needs a metrics pipeline (Prometheus) that the stack doesn't have yet. CPU is what the requirements and the HPA's default use.
 - **Letting the API reach the internet directly**: one fewer service, but every dependency and every bug would get an open route out. The allowlist costs one small container.

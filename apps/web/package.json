@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "React client. Week 02: plain CSS and a small router (ADR-004 amendment); Tailwind + TanStack Router follow.",
+  "description": "React client. Plain CSS and a small router (ADR-004 amendment); Tailwind + TanStack Router follow.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

@@ -1,15 +1,15 @@
-# Week 07 QA script and video run sheet
+# QA walkthrough: Forecast cache and autoscaling
 
-Target length 5:00–7:00, webcam and screen both visible. Before recording: Docker running, three terminals at the repo root, the app open in Chrome or Firefox with DevTools on the **Network** tab. The timestamps match the brief's submission template.
+Before you start: Docker running, three terminals at the repo root, the app open in Chrome or Firefox with DevTools on the **Network** tab.
 
 Two scripts run the checks in one go and print PASS or FAIL for each:
 
 - `sh scripts/cache-qa.sh`: hit and miss, the TTL, the cache user's limits, Valkey stopped and restarted, the egress proxy (sections 1, 2 and 4 below).
 - `sh scripts/scale-qa.sh`: the k6 spike with the autoscaler, scale-out and scale-in (section 3).
 
-CI runs both on every pull request, with the simulated source. Run them once before recording; on camera, do the steps by hand so the viewer sees each one happen.
+CI runs both on every pull request, with the simulated source. To watch each result happen, do the steps by hand.
 
-## Setup (off camera)
+## Setup
 
 ```sh
 sh scripts/init-secrets.sh            # adds the two Valkey passwords and secrets/valkey_users.acl
@@ -29,15 +29,15 @@ FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
 - Terminal B: `pnpm autoscale` (the autoscaler; leave it stopped until section 3).
 - Terminal C: for `curl`, `docker compose ps` and the k6 spike.
 
-## 0:00 – 1:30 · Architecture and AI audit
+## Architecture and AI audit
 
 - README "Forecast cache and autoscaling" section: the diagram. Browser → Caddy load balancer → the API replicas (2, up to 6) → the one shared Valkey cache; on a miss, out through the egress proxy to Open-Meteo. The autoscaler sits on the host and talks to Docker.
 - Why external: a `Map` in each replica would give every replica its own cache, and they'd disagree as soon as there are two.
 - `apps/api/src/forecast/service.ts`: get, on a miss call the source, `SET … EX` with the TTL, and the `X-Cache` header.
-- `compose.yaml`, the `api` service: `reservations: cpus '0.5'`. That's the "resource request" the autoscaler divides by. Without it, there's nothing to measure utilization against (the brief's `<unknown>` HPA).
-- One flaw from your audit in `docs/ai-disclosure/week-07.md`: what the draft had, why it was wrong, what changed.
+- `compose.yaml`, the `api` service: `reservations: cpus '0.5'`. That's the "resource request" the autoscaler divides by. Without it, there's nothing to measure utilization against (the HPA would report `<unknown>`).
+- One flaw from your audit in `docs/ai-disclosure/forecast-cache-and-autoscaling.md`: what the draft had, why it was wrong, what changed.
 
-## 1:30 – 3:15 · Cache-aside: hit vs. miss, and Valkey
+## Cache-aside: hit vs. miss, and Valkey
 
 - In the browser, open the garden. In DevTools, click the `forecast` request: **Response Headers** shows `X-Cache: MISS` and `Server-Timing` with the source's time (hundreds of ms). The **Timing** tab shows the wait.
 - Reload: `X-Cache: HIT`, a few milliseconds. Say the two numbers out loud. The target is under 20 ms for a hit.
@@ -65,7 +65,7 @@ FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
   # (error) NOPERM ...
   ```
 
-## 3:15 – 5:15 · Load spike and autoscaling
+## Load spike and autoscaling
 
 - Terminal C: `docker compose ps api`. Two replicas, the baseline.
 - Terminal B: `pnpm autoscale`. Its first line states the policy: 2–6 replicas, target 50% of 0.5 CPU each, a check every 5 s, a 60 s scale-down window. Each line after is one check: replicas, each replica's CPU, the average against the reservation, and the decision.
@@ -74,12 +74,12 @@ FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
 - In DevTools, reload the garden during the spike: still `200`, still `X-Cache: HIT`.
 - When k6 finishes, its summary: requests per second, `http_req_failed` 0%, the `cache_hit` count, and `forecast_hit_ms` p95.
 
-## 5:15 – 6:30 · Scale-down, cooldown and takeaways
+## Scale-down, cooldown and trade-offs
 
 - Terminal B after the spike: CPU near 0, but the line says `hold … waiting out the window` for 60 s. That's the stabilization window that stops flapping. Then `scale-down 2`.
 - `docker compose ps api`: back to 2. Nothing crashed: `docker compose logs api --since 5m | grep -iE 'error|crash'` is empty apart from the scale-down's normal shutdowns.
 - Failing open (optional, 20 s): `docker compose stop valkey`, reload the garden: `X-Cache: BYPASS`, the page still works. `docker compose start valkey`, reload twice: `MISS`, then `HIT`.
-- Takeaways, in your words: the cache means most of the spike never reaches the forecast service and costs each replica little, so the autoscaler has less to do. Autoscaling is the safety net for what can't be cached: logins, the first request for a new cell, writes.
+- Trade-off: the cache means most of the spike never reaches the forecast service and costs each replica little, so the autoscaler has less to do. Autoscaling is the safety net for what can't be cached: logins, the first request for a new cell, writes.
 
 ## QA checklist
 

@@ -227,7 +227,7 @@ th {
   }
 }
 
-/* ---- Week 05: gardens, plantings and journals ---------------------------- */
+/* ---- Gardens, plantings and journals ------------------------------------- */
 
 h2 {
   font: 500 var(--step-1) / 1.2 var(--font-display);
@@ -365,7 +365,7 @@ tr[aria-current='true'] td {
   padding-top: var(--space-6);
 }
 
-/* Frost check (Week 06): the live status line the poller updates. */
+/* Frost check: the live status line the poller updates. */
 .frost-status {
   min-height: 1.5em;
   margin-block: var(--space-4);
@@ -400,7 +400,7 @@ details[open] summary {
   }
 }
 
-/* Frost forecast (Week 07): seven nights in a row, frost nights marked in words and colour. */
+/* Frost forecast: seven nights in a row, frost nights marked in words and colour. */
 .row.between {
   justify-content: space-between;
   align-items: center;

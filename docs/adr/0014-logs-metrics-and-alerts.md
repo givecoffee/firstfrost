@@ -4,9 +4,9 @@ Status: Accepted · Closes #51
 
 ## Context
 
-FirstFrost runs two to six API replicas behind a load balancer, a worker, three data stores and a cache (ADR-009 to ADR-013). When something goes wrong, the questions are always the same: is it broken for gardeners, since when, which route, which replica, and what did the code say? Until now the answers were in `docker compose logs`: pino's JSON with numeric levels and epoch times, no route, and no numbers over time at all. Week 07 showed the cost. A k6 spike passed its 1% error threshold while 688 requests failed, and nobody saw it until someone went looking (ADR-013).
+FirstFrost runs two to six API replicas behind a load balancer, a worker, three data stores and a cache (ADR-009 to ADR-013). When something goes wrong, the questions are always the same: is it broken for gardeners, since when, which route, which replica, and what did the code say? Until now the answers were in `docker compose logs`: pino's JSON with numeric levels and epoch times, no route, and no numbers over time at all. The forecast spike showed the cost. A k6 spike passed its 1% error threshold while 688 requests failed, and nobody saw it until someone went looking (ADR-013).
 
-The Week 08 brief asks for three things: structured, correlated JSON logs with stack traces; RED metrics (rate, errors, duration) on a `/metrics` endpoint that Prometheus scrapes; and an alert that fires on user pain, proven live by injecting errors until it goes from pending to firing.
+The requirements are three things: structured, correlated JSON logs with stack traces; RED metrics (rate, errors, duration) on a `/metrics` endpoint that Prometheus scrapes; and an alert that fires on user pain, proven live by injecting errors until it goes from pending to firing.
 
 ## Decision
 
@@ -64,12 +64,12 @@ Prometheus v3 scrapes and evaluates every 5 s. The API's replica count changes u
 
 | Alert              | Fires when                                                                  | For | Why this and not something else                                                                            |
 | ------------------ | --------------------------------------------------------------------------- | --- | ---------------------------------------------------------------------------------------------------------- |
-| `ApiHighErrorRate` | more than 5% of requests are 5xx over 1 minute, with over 0.2 requests/s    | 1m  | The brief's threshold. Gardeners see errors.                                                               |
+| `ApiHighErrorRate` | more than 5% of requests are 5xx over 1 minute, with over 0.2 requests/s    | 1m  | The required threshold. Gardeners see errors.                                                              |
 | `ApiSlowResponses` | the 95th percentile is over 500 ms over 2 minutes, with over 0.2 requests/s | 2m  | Gardeners wait. Longer window than errors: latency is noisier, and slow is less urgent than broken.        |
 | `ApiDown`          | Prometheus has no healthy API replica                                       | 1m  | Nothing answers. One replica down out of several is not a page: the load balancer and Docker deal with it. |
 
 - **Symptoms, not causes.** Nothing alerts on CPU, memory, a restart or one replica. Those show on the dashboard, the autoscaler acts on CPU, and an alert that fires on them wakes someone for something users never noticed.
-- **A `for` window on every rule.** A rule that's true for 20 seconds goes pending and back; only one that stays true for its whole window fires. The brief's "pending, then firing" is this window, and the QA shows it live.
+- **A `for` window on every rule.** A rule that's true for 20 seconds goes pending and back; only one that stays true for its whole window fires. The required "pending, then firing" is this window, and the QA shows it live.
 - **A traffic floor.** Two failed requests out of three at 3 a.m. is a 67% error rate and not an incident. Below 0.2 requests a second, the ratio rules stay quiet. The cost: an outage at very low traffic is caught by `ApiDown` or not at all, which is acceptable for a garden app.
 - **Every alert links its runbook** ([docs/runbooks/api-alerts.md](../runbooks/api-alerts.md)), which says what the alert means for gardeners and what to check first.
 - **Tested before they run.** `infra/prometheus/alerts.test.yml` feeds each rule synthetic series with `promtool test rules`: sustained errors fire, a 30-second burst doesn't, errors at two requests a minute don't, health-check failures don't, one replica down doesn't. CI runs it, and the QA script then triggers the real ones with real traffic.
@@ -107,8 +107,8 @@ The three services are in the `observability` Compose profile: `docker compose -
 
 ## Alternatives considered
 
-- **OpenTelemetry for everything now.** One SDK for logs, metrics and traces is where this should go, but it adds a collector and more moving parts than three routes' worth of metrics needs this week. `prom-client` exposes the same RED data with less to run, and the metric names follow OpenTelemetry's HTTP conventions closely enough to switch later.
+- **OpenTelemetry for everything now.** One SDK for logs, metrics and traces is where this should go, but it adds a collector and more moving parts than three routes' worth of metrics needs today. `prom-client` exposes the same RED data with less to run, and the metric names follow OpenTelemetry's HTTP conventions closely enough to switch later.
 - **Metrics on the main port at `/metrics`.** Simpler to show in a browser, but then the load balancer would serve them to the internet unless Caddy is taught to block one path. A separate port that nothing forwards is safer by construction. `sh scripts/metrics.sh` prints a replica's metrics for the demo.
-- **Alerting on CPU above 80%.** What the brief warns against. CPU is the autoscaler's input (ADR-013), not a symptom.
+- **Alerting on CPU above 80%.** A noisy, cause-based alert. CPU is the autoscaler's input (ADR-013), not a symptom.
 - **Grafana alerting instead of Alertmanager.** It works, but rules would live in Grafana's database. Prometheus rules are files, reviewed in pull requests and unit-tested with `promtool`.
 - **A summary for latency.** Cheaper per scrape, but its percentiles can't be combined across replicas, and the replica count changes every minute under load.

@@ -4,9 +4,9 @@ Status: Accepted · Closes #40
 
 ## Context
 
-Until Week 03 the API was a single container on two networks: `edge`, where it published `127.0.0.1:8081` for the host's Caddy, and the internal `data` network shared with Postgres. One process meant one point of failure, and the API sat on the same network as anything else published to the host.
+Until this change the API was a single container on two networks: `edge`, where it published `127.0.0.1:8081` for the host's Caddy, and the internal `data` network shared with Postgres. One process meant one point of failure, and the API sat on the same network as anything else published to the host.
 
-The Week 03 brief asks for a public subnet and a private subnet, with a load balancer as the only service on both, at least two backend replicas that publish no ports, service discovery instead of static IPs, retries so a dead replica doesn't become a 502, and proof of all of it.
+The requirements: a public subnet and a private subnet, with a load balancer as the only service on both, at least two backend replicas that publish no ports, service discovery instead of static IPs, retries so a dead replica doesn't become a 502, and proof of all of it.
 
 ## Decision
 
@@ -47,13 +47,13 @@ Rate limiting keys on the client IP (ADR-008 consequences). Behind a proxy the s
 ## Alternatives considered
 
 - **One public network and one private network, with Postgres on the private one.** Fewer networks, but then the load balancer could reach the database. Three tiers keeps the blast radius of a compromised `lb` to the API.
-- **Publishing each replica on its own loopback port and balancing in the host Caddy.** No new container, but the replicas would be reachable from the host and every scale change would need a config edit. Fails the brief's isolation check.
-- **Static upstream IPs.** Simple, but breaks on every restart and fails the brief's service-discovery requirement.
+- **Publishing each replica on its own loopback port and balancing in the host Caddy.** No new container, but the replicas would be reachable from the host and every scale change would need a config edit. Fails the isolation requirement.
+- **Static upstream IPs.** Simple, but breaks on every restart and fails the service-discovery requirement.
 
 ## Consequences
 
 - One more container to run and update. Its image tag is pinned; pinning by digest is the open v0.1 hardening item.
-- The rate limiter is still in-memory per replica, so the real limits are N × replicas until Valkey (Week 07).
+- The rate limiter is still in-memory per replica, so the real limits are N × replicas until Valkey (ADR-013).
 - The isolated gateway mode needs Docker 28 or newer on the server. On older Docker the option is ignored, the stack still runs, and only the host-to-container isolation is weaker.
 - `X-Instance` and the `instance` field in `/api/healthz` reveal the container's short random id. It identifies a replica, not the host or the network.
-- `sh scripts/lb-qa.sh` runs every Week 03 check against a live stack.
+- `sh scripts/lb-qa.sh` runs every check above against a live stack.

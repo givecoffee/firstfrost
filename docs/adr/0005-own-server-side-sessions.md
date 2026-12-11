@@ -4,11 +4,11 @@ Status: Accepted
 
 ## Context
 
-FirstFrost needs accounts with two roles (user, admin) for v0.3 and the AD371 Week 02 assignment. The old build got auth from Supabase, so none of that logic was mine to read or reason about. The rebuild runs on one VPS behind Cloudflare and Caddy, with the web app and API on the same origin.
+FirstFrost needs accounts with two roles (user, admin) for v0.3. The old build got auth from Supabase, so none of that logic was mine to read or reason about. The rebuild runs on one VPS behind Cloudflare and Caddy, with the web app and API on the same origin.
 
 Options considered:
 
-- **Better Auth.** Full-featured and well maintained, but most of the security-relevant code lives inside the library. The Week 02 grade is about auditing auth code, and a library leaves little of my own to audit.
+- **Better Auth.** Full-featured and well maintained, but most of the security-relevant code lives inside the library. This release includes a security audit of the auth code, and a library leaves little of my own to audit.
 - **JWTs in a cookie or localStorage.** Stateless, but a token can't be revoked before it expires without adding a denylist (which is a session table again). localStorage is readable by any XSS.
 - **Own sessions in Postgres.** A small amount of code that I can read end to end.
 

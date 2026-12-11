@@ -6,7 +6,7 @@ Status: Accepted · Closes #47
 
 A frost check compares tonight's forecast low with every growing planting in a garden. Today that's a few queries, but the real version (issue #20) has to fetch a forecast from a weather service that can be slow or down, and later it runs for every garden at once in the evening. If the API did that work inside the request, a slow forecast would hold a request open, a burst of checks would tie up every API replica, and a weather outage would turn into API errors.
 
-The Week 06 brief asks for exactly this split: a REST endpoint that accepts the request and answers **202 Accepted** at once, a real message broker between it and a worker, explicit acknowledgements, idempotent consumers, a dead-letter queue, and proof that a stopped worker loses nothing.
+The requirements match that split: a REST endpoint that accepts the request and answers **202 Accepted** at once, a real message broker between it and a worker, explicit acknowledgements, idempotent consumers, a dead-letter queue, and proof that a stopped worker loses nothing.
 
 ## Decision
 
@@ -79,11 +79,11 @@ The first version nacked with `requeue: true` and read RabbitMQ's `x-delivery-co
 - **A job that crashes its worker every time** ends in the dead-letter queue after 4 deliveries, but its row stays `processing`. Acceptable for now; the dead-letter queue is checked in QA.
 - **More to run.** One more service (two with the worker), three more secrets, a management UI that must not be exposed. The production stack publishes neither AMQP nor the UI; only `compose.dev.yaml` binds them, to 127.0.0.1.
 - **Changing a queue's arguments** (as adding `x-dead-letter-strategy` did) needs the queue deleted and recreated: definitions don't alter an existing queue. Deleting it drops its messages, so do it with the queue drained.
-- **The worker uses the API's database role** (`ff_app`). A separate role with only `frost_checks` write and read on gardens and plantings is better least privilege; it needs a superuser migration step this project hasn't had yet. Noted for the security pass in Week 09.
+- **The worker uses the API's database role** (`ff_app`). A separate role with only `frost_checks` write and read on gardens and plantings is better least privilege; it needs a superuser migration step this project hasn't had yet. Noted for a later security pass.
 
 ## Alternatives considered
 
 - **Do the check inside the request.** Simplest, and wrong for the reasons in Context.
-- **An in-process queue (an array or a promise chain).** Vanishes on restart, can't be shared by replicas, and is the "fake queue" the brief warns about.
-- **Postgres as the queue (`SELECT … FOR UPDATE SKIP LOCKED`).** A real option for one database and few jobs, and it removes the dual write. Rejected for this week because the course asks for a broker, and because RabbitMQ's dead-lettering, confirms and management UI are what the QA has to show.
+- **An in-process queue (an array or a promise chain).** Vanishes on restart, can't be shared by replicas, and is a fake queue.
+- **Postgres as the queue (`SELECT … FOR UPDATE SKIP LOCKED`).** A real option for one database and few jobs, and it removes the dual write. Rejected here because the requirements call for a real broker, and because RabbitMQ's dead-lettering, confirms and management UI are what the QA has to show.
 - **Classic mirrored queues.** Deprecated; quorum queues replace them.

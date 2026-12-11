@@ -1,31 +1,25 @@
-# AI disclosure: Week 03 (Multi-subnet network & load balancer)
+# AI disclosure: Network tiers and load balancing
 
 ## How it was built
 
-The design source for this stage is my FirstFrost decision log and ADR-007: Cloudflare Tunnel to Caddy to API replicas, Caddy as the load balancer, `edge`, `app` and `data` networks with `data` internal, and no published ports. The week's course requirement was a multi-subnet network with a load balancer. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/40-network-lb`, ran the tests and the QA script in its workspace, and opened the pull request.
+The design source for this part is my FirstFrost decision log and ADR-007: Cloudflare Tunnel to Caddy to API replicas, Caddy as the load balancer, `edge`, `app` and `data` networks with `data` internal, and no published ports. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/40-network-lb`, ran the tests and the QA script in its workspace, and opened the pull request.
 
-Claude proposed these and I reviewed and kept them ([ADR-009](../adr/0009-network-segmentation-and-load-balancer.md)): fixed subnets and isolated gateways, dynamic DNS upstreams with passive health checks (my decision log had left active vs passive open), the trusted client-IP header, and the Caddy hardening details. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild this stage from my documents, see the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#week-03). My own review is below.
-
-## Prompts
-
-The implementation prompts are on the [AI disclosure page](../AI-DISCLOSURE.md#prompts). None were specific to this stage.
-
-<!-- Add any later prompts here, verbatim, including ones you give a coding agent. -->
+Claude proposed these and I reviewed and kept them ([ADR-009](../adr/0009-network-segmentation-and-load-balancer.md)): fixed subnets and isolated gateways, dynamic DNS upstreams with passive health checks (my decision log had left active vs passive open), the trusted client-IP header, and the Caddy hardening details. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild it, see [Prompt 2](../REBUILD-PROMPTS.md#prompt-2) in the rebuild prompts or the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#network-and-load-balancer). My own review is below.
 
 ## What the AI produced
 
 - `compose.yaml`: three fixed subnets (`edge`, `app`, `data`), a Caddy `lb` service as the only container on both a public and a private network, `api` scaled to `${API_REPLICAS:-2}` with no published ports
 - `infra/caddy/Caddyfile`: Docker DNS discovery, round-robin, retries, passive health, `X-Forwarded-For` overwrite
 - The API's `X-Instance` header and the `instance` field in `/api/healthz`, with a test
-- `scripts/lb-qa.sh`: the brief's four QA checks as one script
-- ADR-009, the README topology section, [docs/qa/week-03.md](../qa/week-03.md) and this file
+- `scripts/lb-qa.sh`: the four QA checks as one script
+- ADR-009, the README topology section, [docs/qa/network-and-load-balancer.md](../qa/network-and-load-balancer.md) and this file
 
 ## Flaws, hallucinations and fixes I found
 
 <!--
 Write this section yourself, from your own review, with only what you actually found.
 
-Use the brief's reality checks as the checklist:
+Checklist:
 - Is the backend really unreachable except through the load balancer? Try it.
 - Does the LB use service discovery, or did it hardcode container IPs?
 - Are there timeouts and retries, or does a stopped replica give visitors a 502?
@@ -46,7 +40,7 @@ Claude's own notes from building and testing this, kept separate from my finding
 | 3   | The first draft ran Caddy with `cap_drop: [ALL]` and `no-new-privileges`, and it crash-looped with `exec /usr/bin/caddy: operation not permitted`. The image's binary carries the `net_bind_service` file capability. | Remove `cap_add` from `lb` and run `docker compose up -d lb`, then `docker logs`.                                                                                                                                  | `cap_add: [NET_BIND_SERVICE]`, the one capability added back.                                                                                                                                                  |
 | 4   | The Caddy image runs as root by default. Switching it to `nobody` then made Caddy log `unable to acquire storage_clean lock` because its `tmpfs` directories belonged to root.                                        | Set `tmpfs: [/data, /config]` without the `uid` options and check `docker logs` for `"level":"error"`.                                                                                                             | `user: '65534:65534'` and `tmpfs` mounts owned by that user.                                                                                                                                                   |
 | 5   | A first draft of ADR-009 said open-source Nginx can't re-resolve a service name. That was out of date (Nginx added the `resolve` parameter to open source in 1.27.3).                                                 | Nginx 1.27.3 changelog.                                                                                                                                                                                            | Reworded the comparison before committing.                                                                                                                                                                     |
-| 6   | The rate limiter is in memory per replica, so with 2 replicas the real signup limit is 20 an hour per IP, not 10. Known since ADR-008.                                                                                | Read `apps/api/src/http/rate-limit.ts`.                                                                                                                                                                            | Not changed this week. A shared store (Valkey) arrives in Week 07.                                                                                                                                             |
+| 6   | The rate limiter is in memory per replica, so with 2 replicas the real signup limit is 20 an hour per IP, not 10. Known since ADR-008.                                                                                | Read `apps/api/src/http/rate-limit.ts`.                                                                                                                                                                            | Not changed here. A shared store (Valkey) came later, with the forecast cache.                                                                                                                                 |
 
 ## How it was tested
 

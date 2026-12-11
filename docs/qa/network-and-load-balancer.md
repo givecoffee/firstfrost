@@ -1,16 +1,16 @@
-# Week 03 QA script and video run sheet
+# QA walkthrough: Network tiers and load balancing
 
-Target length 5:00–7:00, webcam and screen both visible. Before recording: the full stack running (`docker compose up -d`, see the README), one terminal at the repo root, and a browser with DevTools open on the **Network** tab.
+Before you start: the full stack running (`docker compose up -d`, see the README), one terminal at the repo root, and a browser with DevTools open on the **Network** tab.
 
-`sh scripts/lb-qa.sh` runs checks 1–4 below in one go and prints PASS or FAIL for each. Run it once before recording; show the individual commands on camera so the viewer sees each result happen.
+`sh scripts/lb-qa.sh` runs checks 1–4 below in one go and prints PASS or FAIL for each. To watch each result happen, run the individual commands.
 
-## 0:00 – 1:30 · Topology and AI audit
+## Topology and AI audit
 
 - Show the topology diagram in the README: three networks, their ranges, and `lb` as the only container on both `edge` and `app`.
 - `docker network inspect firstfrost_app --format '{{.Internal}} {{json .IPAM.Config}}'` shows `true` and `172.31.20.0/24`.
-- Open [docs/ai-disclosure/week-03.md](../ai-disclosure/week-03.md): the first prompt, then **one** flaw from your own findings section and its fix.
+- Open [docs/ai-disclosure/network-and-load-balancer.md](../ai-disclosure/network-and-load-balancer.md): **one** flaw from your own findings section and its fix.
 
-## 1:30 – 3:15 · Live distribution
+## Live distribution
 
 | #   | Test                | How                                                                                                                | Expect                                 |
 | --- | ------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
@@ -18,7 +18,7 @@ Target length 5:00–7:00, webcam and screen both visible. Before recording: the
 | 1b  | Same in the browser | Open `http://127.0.0.1:8081/api/healthz`, refresh a few times                                                      | The `instance` field changes each time |
 | 1c  | Discovery, not IPs  | `API_REPLICAS=3 docker compose up -d`, then repeat test 1                                                          | Three ids; the Caddyfile didn't change |
 
-## 3:15 – 5:15 · Failover and isolation
+## Failover and isolation
 
 | #   | Test                                 | How                                                                                                                                                                                                        | Expect                                                  |
 | --- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -30,10 +30,10 @@ Target length 5:00–7:00, webcam and screen both visible. Before recording: the
 | 4   | Health                               | `curl -i http://127.0.0.1:8081/lb/healthz` and `curl -i http://127.0.0.1:8081/api/healthz`                                                                                                                 | Both **200**                                            |
 | 4b  | Console                              | DevTools Console and Network after the above                                                                                                                                                               | No errors                                               |
 
-## 5:15 – 6:30 · Conclusion
+## What this shows
 
-One takeaway in your own words. The brief asks for the load balancer as both a performance accelerator (more replicas, no single point of failure, scale without a config change) and a security perimeter (one door, replicas with no route in or out).
+The load balancer is both a performance accelerator (more replicas, no single point of failure, scale without a config change) and a security perimeter (one door, replicas with no route in or out).
 
 ## Automated results
 
-`pnpm test` includes "says which replica answered, in the header and in healthz". `sh scripts/lb-qa.sh` prints the four checks; paste its last lines into the README's Week 03 QA table.
+`pnpm test` includes "says which replica answered, in the header and in healthz". `sh scripts/lb-qa.sh` prints the four checks; paste its last lines into the README's network QA table.

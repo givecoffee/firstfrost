@@ -1,19 +1,19 @@
-# Week 02 QA script and video run sheet
+# QA walkthrough: Accounts and roles
 
-Target length 5:00–7:00, with webcam and screen both visible. Before recording: stack running (see README), browser DevTools docked to the right with the **Network** tab open, "Preserve log" checked, and a terminal ready for `psql`.
+Before you start: stack running (see README), browser DevTools docked to the right with the **Network** tab open, "Preserve log" checked, and a terminal ready for `psql`.
 
 Accounts to prepare (or create live in section 2):
 
 - `user@example.com`: plain user
 - `admin@example.com`: register, then `pnpm admin:promote admin@example.com`
 
-## 0:00 – 1:30 · Architecture and AI security audit
+## Architecture and AI security audit
 
 - Stack in one breath: React + Vite → Hono API → Postgres, all TypeScript, own sessions, Kysely.
-- Show `docs/ai-disclosure/week-02.md`: the first prompt, then **one** real flaw or improvement you found in your review and the fix (from your own findings section).
+- Show `docs/ai-disclosure/accounts-and-roles.md`: **one** real flaw or improvement you found in your review and the fix (from your own findings section).
 - Show where enforcement lives: `apps/api/src/auth/middleware.ts` (`requireAuth` → 401, `requireRole` → 403) and the one-line guard at the top of `apps/api/src/admin/routes.ts`.
 
-## 1:30 – 3:30 · Live walkthrough
+## Live walkthrough
 
 1. Home page (public).
 2. Register a new account. Network tab: `POST /api/auth/register` → **201**. Click the response's cookie: `HttpOnly`, `SameSite=Lax`.
@@ -21,7 +21,7 @@ Accounts to prepare (or create live in section 2):
 4. Log out (`POST /api/auth/logout` → **204**).
 5. Log in as the admin. The Admin link appears; open it to show the user list and stats.
 
-## 3:30 – 5:30 · QA checklist and negative tests
+## QA checklist and negative tests
 
 | #   | Test                    | How                                                                                                                              | Expect                                                                                           |
 | --- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -38,9 +38,9 @@ Accounts to prepare (or create live in section 2):
 
 Optional extra: `docker compose exec postgres psql -U postgres -d firstfrost -c "select left(id,16) from sessions;"`. The session IDs are hashes, so they don't match the cookie.
 
-## 5:30 – 6:30 · Conclusion
+## What this shows
 
-One takeaway about AI-generated security code, in your own words. Possible angles: the UI hiding a link proves nothing, and the 403 from the server is the real control; or what your audit caught.
+Hiding a link in the UI proves nothing; the 403 from the server is the real control.
 
 ## Automated results
 

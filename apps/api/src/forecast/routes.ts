@@ -1,5 +1,5 @@
 /**
- * GET /api/gardens/:id/forecast -> { forecast, cache }   (AD371 Week 07, ADR-013)
+ * GET /api/gardens/:id/forecast -> { forecast, cache }   (ADR-013)
  *
  * The next seven nights' lows for the garden's location, through the cache. Headers say
  * how it was answered, so the cache can be watched from a browser or curl:

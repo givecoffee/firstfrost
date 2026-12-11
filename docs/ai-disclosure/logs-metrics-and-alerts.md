@@ -1,16 +1,10 @@
-# AI disclosure: Week 08 (Logs, metrics and alerts)
+# AI disclosure: Logs, metrics and alerts
 
 ## How it was built
 
-The design source for this stage is ADR-007 and the stack notes in my FirstFrost documents: pino JSON logs, prom-client metrics, Prometheus, Grafana and Alertmanager, and correlation IDs from the first request. The week's course requirement was logs, metrics and alerts. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/51-logs-metrics-alerts`, ran the tests in its workspace, and opened the pull request.
+The design source for this part is ADR-007 and the stack notes in my FirstFrost documents: pino JSON logs, prom-client metrics, Prometheus, Grafana and Alertmanager, and correlation IDs from the first request. Claude (Anthropic, Opus model) did the implementation in Claude Code on branch `feat/51-logs-metrics-alerts`, ran the tests in its workspace, and opened the pull request.
 
-Claude proposed these and I reviewed and kept them ([ADR-014](../adr/0014-logs-metrics-and-alerts.md)): the three symptom alerts and their thresholds, the separate metrics port, the monitoring networks and Compose profile, and the diagnostic routes. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild this stage from my documents, see the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#week-08). My own review is below.
-
-## Prompts
-
-The implementation prompts are on the [AI disclosure page](../AI-DISCLOSURE.md#prompts). None were specific to this stage.
-
-<!-- Add any later prompts here, verbatim, including ones you give a coding agent. -->
+Claude proposed these and I reviewed and kept them ([ADR-014](../adr/0014-logs-metrics-and-alerts.md)): the three symptom alerts and their thresholds, the separate metrics port, the monitoring networks and Compose profile, and the diagnostic routes. The full split is on the [AI disclosure page](../AI-DISCLOSURE.md#what-came-from-my-documents-and-what-claude-proposed). To rebuild it, see [Prompt 7](../REBUILD-PROMPTS.md#prompt-7) in the rebuild prompts or the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/#logs-metrics-and-alerts). My own review is below.
 
 ## What the AI produced
 
@@ -23,14 +17,14 @@ The implementation prompts are on the [AI disclosure page](../AI-DISCLOSURE.md#p
 - The `observability` profile in `compose.yaml`, the `metrics` and `ops` networks, the Grafana secret in `scripts/init-secrets.sh`
 - `scripts/obs-qa.sh`, `scripts/metrics.sh`, and the CI `alert-rules` job and observability step
 - `apps/api/test/observability.test.ts` (15 tests)
-- ADR-014, [the runbook](../runbooks/api-alerts.md), the README section, [docs/qa/week-08.md](../qa/week-08.md) and this file
+- ADR-014, [the runbook](../runbooks/api-alerts.md), the README section, [docs/qa/logs-metrics-and-alerts.md](../qa/logs-metrics-and-alerts.md) and this file
 
 ## Flaws, hallucinations and fixes I found
 
 <!--
 Write this section yourself, from your own review, with only what you actually found.
 
-Use the brief's Telemetry & Observability Audit Checklist:
+Checklist:
 - Structured JSON vs. raw text: is there any console.log, or a log call that builds its message
   with string concatenation instead of key-value fields? (Try: grep -rn "console\." apps/*/src)
 - High-cardinality labels: what does the `route` label hold for /api/gardens/<uuid>? Check the
@@ -52,9 +46,9 @@ Claude's own notes from building and testing this, kept separate from my finding
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | The error log line said `"type": "Qd"`, not `InjectedFailure`. The API ships as one minified bundle, and minifying renames classes, so every error type in production logs would have been a two-letter name. The tests run the TypeScript source, where the name is intact, so they passed. | Build the API (`pnpm --filter @firstfrost/api build`), start `dist/server.js` with `DIAG_ROUTES=true`, request `/api/diag/error`, read the `err.type` in the log. | `--keep-names` in the API and worker builds. With the image's `--enable-source-maps`, the stack also points at `src/diag/routes.ts:46` instead of a column in the bundle. |
 | 2   | The request log line had no message. pino writes no `msg` when none is given, so the request lines couldn't be told apart from other lines by message; the QA script's filter `.msg == "request"` matched nothing.                                                                           | The first version of `scripts/obs-qa.sh` check 1a against the request lines.                                                                                      | The request line's message is `request`, and a unit test checks it.                                                                                                       |
-| 3   | The request log called the status `status`, while the metric label is `status_code` and the brief's QA list asks for `status_code`. Two names for one thing means searching twice.                                                                                                           | Reading the log fields against the brief's Step 3.                                                                                                                | The log field is `status_code`, the same as the label.                                                                                                                    |
+| 3   | The request log called the status `status`, while the metric label is `status_code` and the QA checklist asks for `status_code`. Two names for one thing means searching twice.                                                                                                              | Reading the log fields against the QA checklist.                                                                                                                  | The log field is `status_code`, the same as the label.                                                                                                                    |
 | 4   | A QA check compared a Prometheus count with `>= 1` and expected `1`. PromQL's `>=` filters and returns the left side, so with three errors counted the check would have read `3` and failed.                                                                                                 | `vector(3) >= 1` in the Prometheus UI returns 3; `vector(3) >= bool 1` returns 1.                                                                                 | The check uses `>= bool 1`.                                                                                                                                               |
-| 5   | The Week 07 spike's 688 failed requests were only found because of the request breakdown added for this week's logs. They're written up in [week-07.md](week-07.md) row 9, not here.                                                                                                         |                                                                                                                                                                   |                                                                                                                                                                           |
+| 5   | The forecast spike's 688 failed requests were only found because of the request breakdown added with these logs. They're written up in [forecast-cache-and-autoscaling.md](forecast-cache-and-autoscaling.md) row 9, not here.                                                               |                                                                                                                                                                   |                                                                                                                                                                           |
 
 ## How it was tested
 
