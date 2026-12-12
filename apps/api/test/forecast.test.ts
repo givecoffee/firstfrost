@@ -1,7 +1,7 @@
 /**
- * Week 07: the forecast cache (ADR-013). Cache-aside against the real Valkey, as the same
+ * The forecast cache (ADR-013). Cache-aside against the real Valkey, as the same
  * least-privilege user the API runs as, through the real API. Each describe block maps to
- * a line of docs/qa/week-07.md.
+ * a line of docs/qa/forecast-cache-and-autoscaling.md.
  *
  * Needs: docker compose -f compose.yaml -f compose.dev.yaml up -d postgres mongo valkey
  */

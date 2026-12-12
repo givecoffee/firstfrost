@@ -1,4 +1,4 @@
-// k6 load test for the forecast endpoint (AD371 Week 07, ADR-013).
+// k6 load test for the forecast endpoint (ADR-013).
 //
 // A traffic spike on one garden's forecast: ramp up, hold, ramp down. Every request goes
 // through the load balancer to whichever API replica is next, so the autoscaler sees the

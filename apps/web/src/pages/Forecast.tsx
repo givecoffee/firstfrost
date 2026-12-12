@@ -1,5 +1,5 @@
 /**
- * Week 07: the next seven nights' lows for a garden, through the API's cache (ADR-013).
+ * The next seven nights' lows for a garden, through the API's cache (ADR-013).
  * Frost nights are marked in words and colour both, and "Check tonight" hands tonight's low
  * to the frost check below, which the person then runs.
  */

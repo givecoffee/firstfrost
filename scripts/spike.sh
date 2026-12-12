@@ -1,5 +1,5 @@
 #!/bin/sh
-# A k6 traffic spike on one garden's forecast (loadtest/forecast.js), for the Week 07 demo
+# A k6 traffic spike on one garden's forecast (loadtest/forecast.js), for the autoscaling demo
 # and for scripts/scale-qa.sh. Registers a throwaway user, gives them a garden with a
 # location, warms the cache, then runs k6 in a container and prints its summary. Exits with
 # k6's status (non-zero if a threshold failed). Needs curl, jq and Docker.

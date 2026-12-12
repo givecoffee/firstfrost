@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { GardenKind, PlantingStatus } from './gardens.ts'
 
-// Frost checks (AD371 Week 06, ADR-012). The API queues a check and answers 202; the worker
+// Frost checks (ADR-012). The API queues a check and answers 202; the worker
 // runs the rule below and stores the result; the web app polls until it's done.
 
 export const FROST_CHECK_STATUSES = ['queued', 'processing', 'completed', 'failed'] as const

@@ -1,5 +1,5 @@
 /**
- * Week 06: frost checks as queued jobs (ADR-012). The REST side against the real broker:
+ * Frost checks as queued jobs (ADR-012). The REST side against the real broker:
  * the API answers 202 straight away, and the job id is on the frost.checks queue as a
  * persistent message. Runs on its own vhost (firstfrost_test) so it never touches dev jobs.
  *
@@ -180,7 +180,7 @@ describe('POST /api/gardens/:id/frost-checks', () => {
     expect(r.status).toBe(202)
     expect(r.json.check).toMatchObject({ gardenId: id, lowC: -2.3, status: 'queued', attempts: 0 })
     expect(r.res.headers.get('location')).toBe(`/api/frost-checks/${r.json.check.id}`)
-    // The brief's bar is "responds immediately": well under 100 ms on a laptop.
+    // The target is "responds immediately": well under 100 ms on a laptop.
     expect(ms).toBeLessThan(500)
   })
 

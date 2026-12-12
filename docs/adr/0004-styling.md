@@ -9,11 +9,11 @@ Status: Accepted · Amended (sequencing note)
 - Utility classes only inside shared UI components, never in feature or screen code.
 - In v0.5, migrate to CSS Modules + modern CSS with FirstFrost's own design system, one component at a time.
 
-## Amendment: sequencing for Week 02
+## Amendment: sequencing for the accounts release
 
-The `w02-auth` slice (AD371 Week 02, Auth + RBAC) ships with **plain CSS** (`apps/web/src/styles/tokens.css` + `app.css`) and a **small hand-written router** (`apps/web/src/router.tsx`).
+The `w02-auth` slice (accounts and role-based access) ships with **plain CSS** (`apps/web/src/styles/tokens.css` + `app.css`) and a **small hand-written router** (`apps/web/src/router.tsx`).
 
-Why: Week 02 is graded on authentication, authorization and the security audit, not on UI. Moving to Tailwind v4 and TanStack Router (ADR-007) the night before recording would change every screen and add dependencies without improving anything being graded. The tokens file already exists, so Tailwind can read it later without restyling from scratch.
+Why: this release is about authentication, authorization and the security audit, not UI. Moving to Tailwind v4 and TanStack Router (ADR-007) at the same time would change every screen and add dependencies without improving anything this release is for. The tokens file already exists, so Tailwind can read it later without restyling from scratch.
 
 This decision itself doesn't change: the plain CSS is a temporary state.
 

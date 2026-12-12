@@ -1,10 +1,10 @@
-# Week 05 QA script and video run sheet
+# QA walkthrough: Gardens, plantings and journals
 
-Target length 5:00–7:00, webcam and screen both visible. Before recording: Docker running, one terminal at the repo root, a database GUI or two CLI tabs (`psql` and `mongosh`), and the app open in Chrome or Firefox with DevTools on the **Network** tab. The timestamps match the brief's submission template.
+Before you start: Docker running, one terminal at the repo root, a database GUI or two CLI tabs (`psql` and `mongosh`), and the app open in Chrome or Firefox with DevTools on the **Network** tab.
 
-`sh scripts/data-qa.sh` runs every check below in one go and prints PASS or FAIL for each, plus what each database stored. Run it once before recording; on camera, do the individual steps so the viewer sees each result happen.
+`sh scripts/data-qa.sh` runs every check below in one go and prints PASS or FAIL for each, plus what each database stored. To watch each result happen, do the individual steps.
 
-## Setup (off camera)
+## Setup
 
 ```sh
 sh scripts/init-secrets.sh                                       # adds the three MongoDB secrets
@@ -22,13 +22,13 @@ docker compose exec postgres psql -U postgres -d firstfrost
 docker compose exec mongo sh -c 'mongosh -u ff_app -p "$(cat /run/secrets/mongo_app_password)" --authenticationDatabase admin firstfrost'
 ```
 
-## 0:00 – 1:30 · Schema design and AI audit
+## Schema design and AI audit
 
 - README "Data" section: the ER diagram and the JSON sample side by side. Say why each piece of data is where it is (relations and integrity in Postgres; a polymorphic, append-only history read as one unit in MongoDB).
 - `apps/api/migrations/0003_gardens_and_plantings.sql`: the three tables, the `ON DELETE` rules, the indexes on `plantings`, the CHECKs.
-- [docs/ai-disclosure/week-05.md](../ai-disclosure/week-05.md): the prompt, then **one** flaw from your own findings section and its fix.
+- [docs/ai-disclosure/gardens-and-journals.md](../ai-disclosure/gardens-and-journals.md): **one** flaw from your own findings section and its fix.
 
-## 1:30 – 3:30 · SQL CRUD and foreign keys
+## SQL CRUD and foreign keys
 
 | #   | Test                         | How                                                                                                                                         | Expect                                                   |
 | --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
@@ -41,7 +41,7 @@ docker compose exec mongo sh -c 'mongosh -u ff_app -p "$(cat /run/secrets/mongo_
 | 7   | Transaction                  | `data-qa.sh` check 1d/1e: a garden with one good and one unknown crop                                                                       | 400, and no garden saved                                 |
 | 8   | Injection                    | Name a garden `Bed'); DROP TABLE gardens; --`                                                                                               | Saved as text; `gardens` still there                     |
 
-## 3:30 – 5:15 · NoSQL CRUD and document model
+## NoSQL CRUD and document model
 
 | #   | Test                           | How                                                                                             | Expect                                                        |
 | --- | ------------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -54,7 +54,7 @@ docker compose exec mongo sh -c 'mongosh -u ff_app -p "$(cat /run/secrets/mongo_
 | 15  | Index used                     | `db.journals.find({ ownerId: 'x' }).sort({ updatedAt: -1 }).explain().queryPlanner.winningPlan` | `IXSCAN` on `owner_recent`                                    |
 | 16  | Denormalized name kept current | Rename the garden, then `findOne` again                                                         | `garden.name` is the new name                                 |
 
-## 5:15 – 6:30 · QA checklist and takeaways
+## QA checklist and trade-offs
 
 | #   | Test                         | How                                                                      | Expect                                                                      |
 | --- | ---------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
@@ -65,8 +65,8 @@ docker compose exec mongo sh -c 'mongosh -u ff_app -p "$(cat /run/secrets/mongo_
 | 21  | Mongo down, gardens still up | `docker compose stop mongo`, reload Gardens, then healthz                | Gardens load; journal shows an error; healthz 200 with `mongo: unavailable` |
 | 22  | Whole suite                  | `sh scripts/data-qa.sh` (or with `BASE` and `COMPOSE` for the dev stack) | 36 PASS                                                                     |
 
-For the terminal check, show the `pnpm dev:api` window: one JSON log line per request with its status and request id, and no driver warnings. Queries are parameterized (Kysely binds every value), so no user text appears inside SQL.
+For the terminal check, watch the `pnpm dev:api` window: one JSON log line per request with its status and request id, and no driver warnings. Queries are parameterized (Kysely binds every value), so no user text appears inside SQL.
 
-Close with the heuristic for this domain: data that other data depends on, and that must never disagree with itself, goes in SQL; a history read as one unit whose shape varies by entry goes in a document.
+The heuristic for this domain: data that other data depends on, and that must never disagree with itself, goes in SQL; a history read as one unit whose shape varies by entry goes in a document.
 
-UI heuristics to name while showing these: error prevention (the crop is a dropdown, the date a date picker), visibility of system status (entry count "3 of 500"), helpful errors in plain words, and consistency (the same field messages as Week 02's forms).
+UI heuristics in play: error prevention (the crop is a dropdown, the date a date picker), visibility of system status (entry count "3 of 500"), helpful errors in plain words, and consistency (the same field messages as the sign-up and login forms).

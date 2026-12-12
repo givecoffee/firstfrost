@@ -156,7 +156,7 @@ const POLL_LIMIT = 90 // about a minute and a half, then stop asking and say so
 const finished = (c: FrostCheck) => c.status === 'completed' || c.status === 'failed'
 
 /**
- * Week 06: the frost check is a queued job. Submitting returns at once (202) with the job,
+ * The frost check is a queued job. Submitting returns at once (202) with the job,
  * and the panel polls its status until the worker has finished. Nothing here waits on the
  * work itself, so the page stays usable while the check runs.
  */

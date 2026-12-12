@@ -1,6 +1,6 @@
 /**
- * Week 06: the frost-check worker (ADR-012) against the real broker and database, on the
- * test vhost and the test database. Each describe block maps to a line of docs/qa/week-06.md.
+ * The frost-check worker (ADR-012) against the real broker and database, on the
+ * test vhost and the test database. Each describe block maps to a line of docs/qa/frost-check-queue.md.
  *
  * Needs: docker compose -f compose.yaml -f compose.dev.yaml up -d postgres rabbitmq, and the
  * test database migrated (the API's tests do that: pnpm --filter @firstfrost/api test).

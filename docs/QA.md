@@ -1,13 +1,13 @@
-# QA run sheets
+# QA walkthroughs
 
-One file per week: the manual checks, how to run them, and the video timing.
+One file per feature: the manual checks, how to run them, and what each should show. The QA scripts in `scripts/` automate most of them, and CI runs those scripts on every pull request.
 
-| Week | Topic                                | Run sheet                   |
-| ---- | ------------------------------------ | --------------------------- |
-| 02   | Authentication & RBAC                | [week-02.md](qa/week-02.md) |
-| 03   | Multi-subnet network & load balancer | [week-03.md](qa/week-03.md) |
-| 04   | Containers & orchestration           | [week-04.md](qa/week-04.md) |
-| 05   | Polyglot persistence                 | [week-05.md](qa/week-05.md) |
-| 06   | Asynchronous frost checks            | [week-06.md](qa/week-06.md) |
-| 07   | Caching and autoscaling              | [week-07.md](qa/week-07.md) |
-| 08   | Logs, metrics and alerts             | [week-08.md](qa/week-08.md) |
+| Feature                          | Walkthrough                                                               |
+| -------------------------------- | ------------------------------------------------------------------------- |
+| Accounts and roles               | [accounts-and-roles.md](qa/accounts-and-roles.md)                         |
+| Network tiers and load balancing | [network-and-load-balancer.md](qa/network-and-load-balancer.md)           |
+| Production images                | [production-images.md](qa/production-images.md)                           |
+| Gardens, plantings and journals  | [gardens-and-journals.md](qa/gardens-and-journals.md)                     |
+| Background frost checks          | [frost-check-queue.md](qa/frost-check-queue.md)                           |
+| Forecast cache and autoscaling   | [forecast-cache-and-autoscaling.md](qa/forecast-cache-and-autoscaling.md) |
+| Logs, metrics and alerts         | [logs-metrics-and-alerts.md](qa/logs-metrics-and-alerts.md)               |

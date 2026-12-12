@@ -1,7 +1,7 @@
 /**
- * Week 05: polyglot persistence (ADR-011). Gardens and plantings in Postgres, planting
+ * Polyglot persistence (ADR-011). Gardens and plantings in Postgres, planting
  * journals in MongoDB, both through the real API and as the same least-privilege users
- * the API runs as. Each describe block maps to a line of docs/qa/week-05.md.
+ * the API runs as. Each describe block maps to a line of docs/qa/gardens-and-journals.md.
  *
  * Needs: docker compose -f compose.yaml -f compose.dev.yaml up -d postgres mongo
  */

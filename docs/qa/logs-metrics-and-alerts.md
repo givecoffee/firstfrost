@@ -1,10 +1,10 @@
-# Week 08 QA script and video run sheet
+# QA walkthrough: Logs, metrics and alerts
 
-Target length 5:00–7:00, webcam and screen both visible. Before recording: Docker running, three terminals at the repo root, and a browser with four tabs: the app, Prometheus alerts, Prometheus targets, and the Grafana dashboard. The timestamps match the brief's submission template (0:00, 1:30, 3:15, 5:15).
+Before you start: Docker running, three terminals at the repo root, and a browser with four tabs: the app, Prometheus alerts, Prometheus targets, and the Grafana dashboard.
 
-`sh scripts/obs-qa.sh` runs every check below in about seven minutes and prints PASS or FAIL for each. CI runs it on every pull request. Run it once before recording; on camera, do the steps by hand so the viewer sees each one happen.
+`sh scripts/obs-qa.sh` runs every check below in about seven minutes and prints PASS or FAIL for each. CI runs it on every pull request. To watch each result happen, do the steps by hand.
 
-## Setup (off camera)
+## Setup
 
 ```sh
 sh scripts/init-secrets.sh            # adds secrets/grafana_admin_password
@@ -26,14 +26,14 @@ FF_TAG=1.3.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true DIAG_ROUTES=tru
 - Terminal B: for `curl` and the error loop.
 - Terminal C: `sh scripts/metrics.sh | grep -E '^# (HELP|TYPE) http_|^http_requests_total'` for the metrics.
 
-## 0:00 – 1:30 · Telemetry architecture and AI audit
+## Telemetry architecture and AI audit
 
 - README "Logs, metrics and alerts" section: the diagram. Each API replica writes one JSON line per request and serves metrics on its own port, 9464, which the load balancer never forwards. Prometheus finds every replica through Docker's DNS, scrapes and evaluates every 5 s, and sends firing alerts to Alertmanager. Grafana reads Prometheus.
 - `apps/api/src/http/metrics.ts`: the route label is Hono's matched template (`/api/gardens/:id`), never the raw path. Show the comment and the test "labels a request with an id by its route template, never the id" in `apps/api/test/observability.test.ts`.
 - `infra/prometheus/alerts.yml`: three symptoms (errors, slow, down), each with a `for` window and a traffic floor. Nothing on CPU.
-- One flaw from your audit in `docs/ai-disclosure/week-08.md`: what the draft had, why it was a problem, what changed. The high-cardinality route label or the unreadable `err.type` in the minified bundle fit the brief best.
+- One flaw from your audit in `docs/ai-disclosure/logs-metrics-and-alerts.md`: what the draft had, why it was a problem, what changed. The high-cardinality route label or the unreadable `err.type` in the minified bundle are the clearest examples.
 
-## 1:30 – 3:15 · Structured logs and the metrics scrape
+## Structured logs and the metrics scrape
 
 - Terminal B:
 
@@ -49,7 +49,7 @@ FF_TAG=1.3.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true DIAG_ROUTES=tru
 - Terminal C: the metrics, `# HELP` and `# TYPE` lines, the counter by `method`, `route`, `status_code`, and the histogram's `_bucket{le=…}` lines.
 - Prometheus, Status, **Targets**: job `api` with one target per replica, all **UP**, last scrape a few seconds ago. Say why there's no list of IPs: it asks DNS every 5 s, so replicas the autoscaler adds show up by themselves.
 
-## 3:15 – 5:15 · QA checklist and the live alert
+## QA checklist and the live alert
 
 - Prometheus, **Alerts**: all three rules **inactive** (green).
 - Grafana, the dashboard, beside it if the screen allows.
@@ -65,9 +65,9 @@ FF_TAG=1.3.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true DIAG_ROUTES=tru
 - Ctrl-C the loop, then a clean loop: `while :; do curl -s -o /dev/null localhost:8081/api/diag/fast; sleep 0.1; done`. About a minute later the alert goes back to inactive. Ctrl-C.
 - Optional, 30 s: `docker compose stop api`, and `ApiDown` goes pending; `docker compose start api` before it fires, or let it fire and show it in Alertmanager.
 
-## 5:15 – 6:30 · Conclusion: alerts that only wake people for users
+## Design notes: alerts that only wake people for users
 
-- In your words: alert on what users feel (errors, slow pages, nothing answering), not on causes like CPU, which the autoscaler handles and the dashboard shows.
+- Alert on what users feel (errors, slow pages, nothing answering), not on causes like CPU, which the autoscaler handles and the dashboard shows.
 - A `for` window so a blip doesn't page; a traffic floor so two errors at 3 a.m. don't either; one page per outage (ApiDown holds back the others).
 - Every alert has a runbook link, and every rule is unit-tested before it runs.
 
@@ -94,4 +94,4 @@ FF_TAG=1.3.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true DIAG_ROUTES=tru
 
 - `scripts/obs-qa.sh` runs in CI, not in Claude's workspace, because the API image can't be built there. The alert timing was checked in the workspace with the API running natively and a separate Prometheus scraping it: with 30% errors and slow requests, `ApiHighErrorRate` was pending within 10 s and firing at about 70 s, `ApiSlowResponses` firing at about 130 s, and both cleared within two minutes of clean traffic.
 - Prometheus, Alertmanager and Grafana were started in the workspace with the real compose file: all three healthy on a read-only root, the dashboard and data source provisioned, the data source's health check OK.
-- The demo loop on camera uses `rate=0.6` on half the requests, about 30% errors, so the alert is clearly past 5% and the healthy requests keep the traffic floor met.
+- The demo loop uses `rate=0.6` on half the requests, about 30% errors, so the alert is clearly past 5% and the healthy requests keep the traffic floor met.

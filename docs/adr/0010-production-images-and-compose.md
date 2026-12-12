@@ -4,7 +4,7 @@ Status: Accepted · Closes #42
 
 ## Context
 
-After Week 03 the stack ran, but the images weren't ready to ship:
+After the network change (ADR-009) the stack ran, but the images weren't ready to ship:
 
 - There was no `.dockerignore`. A build sent the whole folder to the builder: 288 MB, including `.env` and the three database password files in `secrets/`. `COPY apps/api` would also copy whatever `dist` and caches were on the host.
 - The API Dockerfile used `node:26-alpine` by tag, with a TODO to pin by digest. Its runtime stage was the full Node image, so npm, npx, the C headers, apk and a shell all shipped.
@@ -12,7 +12,7 @@ After Week 03 the stack ran, but the images weren't ready to ship:
 - Memory was capped, CPU wasn't, and nothing reserved resources.
 - Updating the API meant `docker compose up -d`, which replaces every replica at once. With a good build, Caddy's retries hid the gap (200 of 200 requests answered). With a build that never gets healthy, nothing was left to serve: 240 of 250 requests got 502.
 
-The Week 04 brief asks for lean multi-stage images, a non-root user, pinned bases, CPU and memory limits, health checks, restart policies, scaling to three replicas, self-healing after a container is killed, and an orchestrator choice between Docker Compose and Kubernetes.
+The requirements: lean multi-stage images, a non-root user, pinned bases, CPU and memory limits, health checks, restart policies, scaling to three replicas, self-healing after a container is killed, and an orchestrator choice between Docker Compose and Kubernetes.
 
 ## Decision
 
@@ -107,7 +107,7 @@ FirstFrost runs on one server, and Compose is enough there for now.
 
 Docker Swarm was considered as the middle ground (the same compose file, real reconciliation and rolling updates), but `docker stack deploy` ignores `security_opt` and `depends_on`, so the containers would lose `no-new-privileges` and the migrations would lose their place before the API.
 
-Revisit when any of these is true: a second server, autoscaling becomes a requirement (Week 07 looks at it), or an outage is traced to a replica that was unhealthy but not crashed.
+Revisit when any of these is true: a second server, autoscaling becomes a requirement (ADR-013 looks at it), or an outage is traced to a replica that was unhealthy but not crashed.
 
 ## Consequences
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Week 07 QA for autoscaling (ADR-013): a k6 traffic spike on the forecast endpoint while
+# QA for autoscaling (ADR-013): a k6 traffic spike on the forecast endpoint while
 # the autoscaler watches the api replicas. Checks that it scales out under load, that the
 # load balancer keeps every request answered while replicas join, and that it scales back
 # in once the spike is over. Prints PASS or FAIL per check and exits non-zero if any fails.

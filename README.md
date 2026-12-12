@@ -4,7 +4,7 @@
 
 A local-first garden tracker for indoor and outdoor growing, from soil beds to hydroponic systems. It works offline, syncs across devices, and warns you before frost reaches the plants that can't take it.
 
-> Status: v0.1 foundation, accounts with role-based access (AD371 Week 02), three network tiers behind a load balancer (Week 03), production container images (Week 04), gardens, plantings and planting journals across Postgres and MongoDB (Week 05), and frost checks that run in the background through RabbitMQ (Week 06). Progress is tracked in [milestones](https://github.com/givecoffee/firstfrost/milestones).
+> Status: v0.1 foundation, accounts with role-based access, three network tiers behind a load balancer, production container images, gardens, plantings and planting journals across Postgres and MongoDB, frost checks that run in the background through RabbitMQ, a cached frost forecast with autoscaling, and logs, metrics and alerts. Progress is tracked in [milestones](https://github.com/givecoffee/firstfrost/milestones).
 
 ## Stack
 
@@ -116,7 +116,7 @@ Three images, all built from the repo root, all non-root, each with its own heal
 
 Writes must be `Content-Type: application/json` (415 otherwise), except a `DELETE` with no body. Together with the Origin check and the `SameSite=Lax` cookie, that is the CSRF defense. Another account's garden, planting or journal answers 404, never 403, so ids can't be probed.
 
-## Frost checks (Week 06)
+## Frost checks
 
 Checking a garden against a forecast low reads every planting and its crop, so it runs in the background. The API saves the request, hands it to RabbitMQ and answers `202 Accepted` in a few milliseconds; the page polls the job until the worker has finished. Design and trade-offs: [ADR-012](docs/adr/0012-queued-frost-checks.md).
 
@@ -141,7 +141,7 @@ flowchart LR
 - **Retries, then a dead-letter queue.** A database error gets two more tries five seconds apart through `frost.checks.retry`. After the third failure, or for a message that can't be read, the job is marked failed and the message goes to `frost.checks.dead` for a person to look at.
 - **Back-pressure.** The work queue and the retry queue each hold at most 10,000 messages and refuses new ones past that, which the API turns into a 503.
 
-## Forecast cache and autoscaling (Week 07)
+## Forecast cache and autoscaling
 
 A garden with a location gets a 7-night forecast of lows, and the frost check can start from tonight's. Forecasts are cached in Valkey, which every API replica shares, and the number of replicas follows the load. Design and trade-offs: [ADR-013](docs/adr/0013-forecast-cache-and-autoscaling.md).
 
@@ -171,7 +171,7 @@ pnpm autoscale --once --dry-run       # one check, no changes
 sh scripts/spike.sh                   # k6 traffic spike on one garden's forecast (40 users, 60 s)
 ```
 
-## Data model (Week 05)
+## Data model
 
 Gardens and plantings are relational, so they live in Postgres in third normal form. Each planting's journal is a history whose entries differ in shape, read as one unit, so it is one MongoDB document. Why, and what happens across the two: [ADR-011](docs/adr/0011-polyglot-persistence.md).
 
@@ -223,7 +223,7 @@ A journal in MongoDB (`journals`, one document per planting):
 
 A `$jsonSchema` validator rejects any other shape. Indexes: `{ ownerId: 1, updatedAt: -1 }` for the journal list and `{ gardenId: 1 }` for renames and cleanup.
 
-## Logs, metrics and alerts (Week 08)
+## Logs, metrics and alerts
 
 Every service logs one JSON object per line, every API replica exposes Prometheus metrics on a private port, and three alerts watch what a user would feel: errors, slow answers, and no API at all. Design and trade-offs: [ADR-014](docs/adr/0014-logs-metrics-and-alerts.md). What to do when an alert fires: [the runbook](docs/runbooks/api-alerts.md).
 
@@ -257,33 +257,33 @@ docker compose --profile observability up -d --wait   # the app plus Prometheus,
 sh scripts/metrics.sh 1                                 # replica 1's metrics, from inside the container
 docker compose logs api --no-log-prefix | jq 'select(.status_code >= 500)'
 DIAG_ROUTES=true …                                      # fault routes for the demo: /api/diag/{fast,slow,error}
-sh scripts/obs-qa.sh                                    # the Week 08 checks against a running stack
+sh scripts/obs-qa.sh                                    # the observability checks against a running stack
 ```
 
 Grafana is at `http://127.0.0.1:3000` (user `admin`, password in `secrets/grafana_admin_password`), Prometheus at `:9090` and Alertmanager at `:9093`.
 
 ## Repository layout
 
-| Path                 | What it is                                                  |
-| -------------------- | ----------------------------------------------------------- |
-| `apps/web`           | React client                                                |
-| `apps/api`           | Hono API, SQL migrations, integration tests                 |
-| `apps/worker`        | Background jobs: forecast pulls and frost checks (W06)      |
-| `packages/core`      | Pure domain rules and zod schemas. No I/O                   |
-| `infra/postgres`     | First-run role setup for the database                       |
-| `infra/mongo`        | First-run users and the journal role for MongoDB            |
-| `infra/caddy`        | Edge config: the web app and the load balancer              |
-| `infra/valkey`       | Cache config: memory cap, no persistence, ACL file          |
-| `infra/egress`       | The egress proxy's one-host allowlist                       |
-| `infra/prometheus`   | Scrape config, alert rules and their tests (W08)            |
-| `infra/alertmanager` | Alert grouping and the inhibit rule (W08)                   |
-| `infra/grafana`      | Data source, dashboard provider and the API dashboard (W08) |
-| `tools/autoscaler`   | `pnpm autoscale`: the replica autoscaler (W07)              |
-| `loadtest`           | k6 load test for the forecast endpoint (W07)                |
-| `docs/adr`           | Architecture decision records                               |
-| `docs/qa`            | Manual QA steps and video run sheet, one file per week      |
-| `docs/runbooks`      | What to do when an alert fires (W08)                        |
-| `scripts`            | `init-secrets.sh`, the QA scripts, `rolling-update.sh`      |
+| Path                 | What it is                                             |
+| -------------------- | ------------------------------------------------------ |
+| `apps/web`           | React client                                           |
+| `apps/api`           | Hono API, SQL migrations, integration tests            |
+| `apps/worker`        | Background jobs: forecast pulls and frost checks       |
+| `packages/core`      | Pure domain rules and zod schemas. No I/O              |
+| `infra/postgres`     | First-run role setup for the database                  |
+| `infra/mongo`        | First-run users and the journal role for MongoDB       |
+| `infra/caddy`        | Edge config: the web app and the load balancer         |
+| `infra/valkey`       | Cache config: memory cap, no persistence, ACL file     |
+| `infra/egress`       | The egress proxy's one-host allowlist                  |
+| `infra/prometheus`   | Scrape config, alert rules and their tests             |
+| `infra/alertmanager` | Alert grouping and the inhibit rule                    |
+| `infra/grafana`      | Data source, dashboard provider and the API dashboard  |
+| `tools/autoscaler`   | `pnpm autoscale`: the replica autoscaler               |
+| `loadtest`           | k6 load test for the forecast endpoint                 |
+| `docs/adr`           | Architecture decision records                          |
+| `docs/qa`            | Manual QA walkthroughs, one file per feature           |
+| `docs/runbooks`      | What to do when an alert fires                         |
+| `scripts`            | `init-secrets.sh`, the QA scripts, `rolling-update.sh` |
 
 ## Run it locally
 
@@ -320,7 +320,7 @@ Open **http://localhost:5173**, not 127.0.0.1. The API checks the request Origin
 | `pnpm test:unit` | Unit tests only, no database needed                                      |
 | `pnpm test`      | Unit tests, then API and worker integration tests (needs the dev stack)  |
 | `pnpm build`     | Production builds of the API bundle and the web app                      |
-| `pnpm autoscale` | Scales the containerized `api` service with the load (see Week 07)       |
+| `pnpm autoscale` | Scales the containerized `api` service with the load (see ADR-013)       |
 
 ### Full stack in containers (what the server runs)
 
@@ -339,12 +339,12 @@ open http://localhost:8081            # the app (or visit it in a browser)
 curl -i http://localhost:8081/api/healthz   # version, and which replica answered
 
 docker compose up -d --scale api=3 --wait   # scale; the load balancer finds new replicas itself
-sh scripts/container-qa.sh            # Week 04 checks: images, users, endpoints, scaling, self-healing, limits
-sh scripts/lb-qa.sh                   # Week 03 checks: distribution, failover, isolation
-sh scripts/data-qa.sh                 # Week 05 checks: SQL and MongoDB CRUD, constraints, isolation
-sh scripts/mq-qa.sh                   # Week 06 checks: 202 timing, burst, worker stopped and restarted, dead letters
-sh scripts/cache-qa.sh                # Week 07 checks: miss then hit, TTL, cache user, Valkey down, egress proxy
-sh scripts/scale-qa.sh                # Week 07 checks: k6 spike, scale out, window, scale back in (needs Node 26)
+sh scripts/container-qa.sh            # images: images, users, endpoints, scaling, self-healing, limits
+sh scripts/lb-qa.sh                   # load balancer: distribution, failover, isolation
+sh scripts/data-qa.sh                 # data: SQL and MongoDB CRUD, constraints, isolation
+sh scripts/mq-qa.sh                   # queue: 202 timing, burst, worker stopped and restarted, dead letters
+sh scripts/cache-qa.sh                # cache: miss then hit, TTL, cache user, Valkey down, egress proxy
+sh scripts/scale-qa.sh                # scaling: k6 spike, scale out, window, scale back in (needs Node 26)
 
 # Inspect the cache as the admin user
 docker compose exec valkey sh -c 'REDISCLI_AUTH="$(cat /run/secrets/valkey_admin_password)" \
@@ -359,9 +359,9 @@ docker compose down                   # stop (add -v to also delete the database
 
 On the server: `APP_ORIGIN=https://firstfrost.app`, `COOKIE_SECURE=true`, `TRUST_PROXY_HEADER=cf-connecting-ip`.
 
-## QA checklist (Week 02)
+## QA checklist: accounts and roles
 
-Steps for each item are in [docs/qa/week-02.md](docs/qa/week-02.md). Results column: fill in after the recorded run.
+Steps for each item are in [docs/qa/accounts-and-roles.md](docs/qa/accounts-and-roles.md). Manual results: fill in after a walkthrough.
 
 | Area    | Check                                      | Automated test | Manual result |
 | ------- | ------------------------------------------ | -------------- | ------------- |
@@ -379,9 +379,9 @@ Steps for each item are in [docs/qa/week-02.md](docs/qa/week-02.md). Results col
 | Browser | Console has no uncaught exceptions         | n/a            |               |
 | DB      | Passwords stored as Argon2id hashes        | ✅             |               |
 
-## QA checklist (Week 03)
+## QA checklist: network tiers and load balancing
 
-Steps and video timing are in [docs/qa/week-03.md](docs/qa/week-03.md). `sh scripts/lb-qa.sh` runs all four against a live stack.
+Steps are in [docs/qa/network-and-load-balancer.md](docs/qa/network-and-load-balancer.md). `sh scripts/lb-qa.sh` runs all four against a live stack.
 
 | Check                                                        | Script result (automated run) | Manual result |
 | ------------------------------------------------------------ | ----------------------------- | ------------- |
@@ -391,9 +391,9 @@ Steps and video timing are in [docs/qa/week-03.md](docs/qa/week-03.md). `sh scri
 | Host can't reach a replica's port or IP directly             | ✅ refused on every address   |               |
 | Load balancer health 200, API through it 200, clean DevTools | ✅ (DevTools: yours to check) |               |
 
-## QA checklist (Week 04)
+## QA checklist: production images
 
-Steps and video timing are in [docs/qa/week-04.md](docs/qa/week-04.md). `sh scripts/container-qa.sh` runs them against a live stack; CI runs it on every pull request.
+Steps are in [docs/qa/production-images.md](docs/qa/production-images.md). `sh scripts/container-qa.sh` runs them against a live stack; CI runs it on every pull request.
 
 | Check                                                                 | Script result (automated run)                          | Manual result |
 | --------------------------------------------------------------------- | ------------------------------------------------------ | ------------- |
@@ -408,9 +408,9 @@ Steps and video timing are in [docs/qa/week-04.md](docs/qa/week-04.md). `sh scri
 | Rolling update with no failed requests; broken build never takes over | ✅ 300/300; broken build 222/222 and old replicas kept |               |
 | DevTools: status codes, headers, timings, clean console               | yours to check                                         |               |
 
-## QA checklist (Week 05)
+## QA checklist: gardens, plantings and journals
 
-Steps and video timing are in [docs/qa/week-05.md](docs/qa/week-05.md). `sh scripts/data-qa.sh` runs them against a live stack and prints what each database stored; CI runs it on every pull request.
+Steps are in [docs/qa/gardens-and-journals.md](docs/qa/gardens-and-journals.md). `sh scripts/data-qa.sh` runs them against a live stack and prints what each database stored; CI runs it on every pull request.
 
 | Check                                                                     | Script result (automated run) | Manual result |
 | ------------------------------------------------------------------------- | ----------------------------- | ------------- |
@@ -426,9 +426,9 @@ Steps and video timing are in [docs/qa/week-05.md](docs/qa/week-05.md). `sh scri
 | Whole script                                                              | ✅ 36/36 (plus 63 API tests)  |               |
 | DevTools and the UI heuristics                                            | yours to check                |               |
 
-## QA checklist (Week 06)
+## QA checklist: background frost checks
 
-Steps and video timing are in [docs/qa/week-06.md](docs/qa/week-06.md). `sh scripts/mq-qa.sh` runs the queue checks against a live stack; CI runs it on every pull request. The worker test suite covers the failure paths with a real broker.
+Steps are in [docs/qa/frost-check-queue.md](docs/qa/frost-check-queue.md). `sh scripts/mq-qa.sh` runs the queue checks against a live stack; CI runs it on every pull request. The worker test suite covers the failure paths with a real broker.
 
 | Check                                                                        | Automated runs                                    | Manual result |
 | ---------------------------------------------------------------------------- | ------------------------------------------------- | ------------- |
@@ -446,9 +446,9 @@ Steps and video timing are in [docs/qa/week-06.md](docs/qa/week-06.md). `sh scri
 | Management UI: queue depth, consumers, message rates                         | yours to check                                    |               |
 | DevTools: 202 then the polling requests, clean console                       | yours to check                                    |               |
 
-## QA checklist (Week 07)
+## QA checklist: forecast cache and autoscaling
 
-Steps and video timing are in [docs/qa/week-07.md](docs/qa/week-07.md). `sh scripts/cache-qa.sh` and `sh scripts/scale-qa.sh` run the checks against a live stack; CI runs both on every pull request with the simulated source.
+Steps are in [docs/qa/forecast-cache-and-autoscaling.md](docs/qa/forecast-cache-and-autoscaling.md). `sh scripts/cache-qa.sh` and `sh scripts/scale-qa.sh` run the checks against a live stack; CI runs both on every pull request with the simulated source.
 
 | Check                                                                | Automated runs                                      | Manual result |
 | -------------------------------------------------------------------- | --------------------------------------------------- | ------------- |
@@ -467,9 +467,9 @@ Steps and video timing are in [docs/qa/week-07.md](docs/qa/week-07.md). `sh scri
 | Real Open-Meteo forecast through the proxy                           | yours to check                                      |               |
 | DevTools: 200s with `X-Cache`, forecast card on the garden page      | yours to check                                      |               |
 
-## QA checklist (Week 08)
+## QA checklist: logs, metrics and alerts
 
-Steps and video timing are in [docs/qa/week-08.md](docs/qa/week-08.md). `sh scripts/obs-qa.sh` runs the checks against a live stack with `DIAG_ROUTES=true`; CI runs it on every pull request.
+Steps are in [docs/qa/logs-metrics-and-alerts.md](docs/qa/logs-metrics-and-alerts.md). `sh scripts/obs-qa.sh` runs the checks against a live stack with `DIAG_ROUTES=true`; CI runs it on every pull request.
 
 | Check                                                                | Automated runs                                                 | Manual result |
 | -------------------------------------------------------------------- | -------------------------------------------------------------- | ------------- |
@@ -496,4 +496,6 @@ Steps and video timing are in [docs/qa/week-08.md](docs/qa/week-08.md). `sh scri
 
 ## AI disclosure
 
-This project is built with Claude and reviewed by me. Exact prompts, what the AI produced, and the issues I found and fixed are in [docs/AI-DISCLOSURE.md](docs/AI-DISCLOSURE.md).
+FirstFrost's architecture is mine, from my design documents and my earlier [prototype](https://github.com/givecoffee/ff-prototype) and [MVP](https://github.com/givecoffee/firstfrostmvp) repos. Claude helped implement it, and I review what it produces. Which calls came from my documents and which Claude proposed is in [docs/AI-DISCLOSURE.md](docs/AI-DISCLOSURE.md).
+
+To rebuild FirstFrost from scratch, see the [rebuild prompts](docs/REBUILD-PROMPTS.md), one standalone prompt per feature, or the step-by-step [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/).

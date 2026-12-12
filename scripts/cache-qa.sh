@@ -1,5 +1,5 @@
 #!/bin/sh
-# Week 07 QA for the forecast cache (ADR-013): cache-aside through Valkey, the least-privilege
+# QA for the forecast cache (ADR-013): cache-aside through Valkey, the least-privilege
 # cache user, failing open when Valkey is down, and the egress proxy that lets the API reach
 # the forecast source and nothing else. Drives the real API with curl, reads Valkey with
 # valkey-cli as the admin user, and prints PASS or FAIL per check. Exits non-zero if any
@@ -67,7 +67,7 @@ check "1f. ...from the cache" "$(header X-Cache)" HIT
 hit_ms=$(header Server-Timing | sed -n 's/.*cache;dur=\([0-9.]*\).*/\1/p')
 [ -n "$hit_ms" ] && pass "1g. Server-Timing shows the cache read (${hit_ms} ms)" || fail "1g. no cache timing in: $(header Server-Timing)"
 check "1h. the body says HIT too" "$(body .cache)" HIT
-# The rubric's bar: hits under 20 ms. The median of five, end to end through the load
+# The target: hits under 20 ms. The median of five, end to end through the load
 # balancer, so one slow scheduling blip on a shared CI runner doesn't decide it.
 hits=$(for _ in 1 2 3 4 5; do ms "$J" "/api/gardens/$G/forecast"; echo; done | sort -n | tr '\n' ' ')
 median=$(echo "$hits" | awk '{ print $3 }')

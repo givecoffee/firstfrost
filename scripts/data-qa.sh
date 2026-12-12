@@ -1,5 +1,5 @@
 #!/bin/sh
-# Week 05 QA for polyglot persistence (ADR-011): gardens and plantings in Postgres, planting
+# QA for polyglot persistence (ADR-011): gardens and plantings in Postgres, planting
 # journals in MongoDB. Drives the real API with curl, then looks at what each database
 # stored, as the database sees it. Prints PASS or FAIL per check and exits non-zero if any
 # check fails. Needs curl and jq.

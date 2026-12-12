@@ -1,6 +1,6 @@
 /**
  * Integration tests against a real Postgres (firstfrost_test), connecting as the same
- * least-privilege role the API uses in production. Each test maps to the Week 02 QA
+ * least-privilege role the API uses in production. Each test maps to the accounts QA
  * checklist or the security reality check.
  *
  * Needs: docker compose -f compose.yaml -f compose.dev.yaml up -d postgres mongo

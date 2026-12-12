@@ -4,12 +4,12 @@ Status: Accepted · Closes #45
 
 ## Context
 
-Until Week 05, Postgres held only accounts and sessions. FirstFrost needs the things a gardener tracks:
+Until this change, Postgres held only accounts and sessions. FirstFrost needs the things a gardener tracks:
 
 - **Gardens and plantings.** Structured, related, and shared by every feature that comes later (frost alerts need each planting's crop and its frost tolerance). Wrong data here is expensive: a planting pointing at a garden that no longer exists, or two copies of a crop's frost limit that disagree.
 - **A journal per planting.** Watering, feeding, observations, harvests, frost nights. Each kind of entry has its own fields (a harvest has grams, a frost night has a low and whether the bed was covered), entries are only ever read with their planting, and new kinds will come.
 
-The Week 05 brief asks for a relational schema in third normal form with foreign keys, indexes and cascading deletes, and a NoSQL store used the way it's meant to be used, both reachable through the API.
+The requirements: a relational schema in third normal form with foreign keys, indexes and cascading deletes, and a NoSQL store used the way it's meant to be used, both reachable through the API.
 
 ## Decision
 
@@ -92,7 +92,7 @@ erDiagram
 
 ## Alternatives considered
 
-- **Everything in Postgres, journals as `jsonb`.** Works, and would be the choice if the course didn't ask for a second store. Validation would be a CHECK on JSON, and `jsonb` array appends rewrite the whole value. Recorded as the fallback if running MongoDB ever costs more than it's worth.
+- **Everything in Postgres, journals as `jsonb`.** Works, and would be the choice without the requirement for a second, non-relational store. Validation would be a CHECK on JSON, and `jsonb` array appends rewrite the whole value. Recorded as the fallback if running MongoDB ever costs more than it's worth.
 - **Journals as their own collection, one document per entry.** No size cap to manage, but reading a history becomes a query over many documents, and the "one planting, one read" property is gone. Revisit if any journal approaches the cap.
 - **Gardens in MongoDB too.** Loses the foreign keys and the cascade guarantees that make garden data trustworthy.
 - **Supabase.** Ruled out for the project in ADR-007.

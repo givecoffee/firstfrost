@@ -1,5 +1,5 @@
 #!/bin/sh
-# Week 03 QA for the load balancer: distribution, failover, isolation, health.
+# QA for the load balancer: distribution, failover, isolation, health.
 # Run against the full stack (`docker compose up -d`). Prints PASS or FAIL per check
 # and exits non-zero if any check fails.
 #

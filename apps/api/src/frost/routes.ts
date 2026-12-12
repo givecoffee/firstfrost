@@ -1,5 +1,5 @@
 /**
- * Frost checks: the REST side of the queued job (AD371 Week 06, ADR-012).
+ * Frost checks: the REST side of the queued job (ADR-012).
  *
  *   POST /api/gardens/:id/frost-checks  { lowC }  -> 202 { check }, Location: /api/frost-checks/:id
  *   GET  /api/gardens/:id/frost-checks            -> the garden's five most recent checks

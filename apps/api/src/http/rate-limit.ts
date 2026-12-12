@@ -5,7 +5,7 @@ import { fail } from './errors.ts'
  * Fixed-window limiter kept in this process's memory.
  *
  * Deliberate limit: with N API replicas each one counts separately, so the real
- * ceiling becomes N x max. Once FirstFrost runs replicas (Week 03), move this to
+ * ceiling becomes N x max. Once FirstFrost runs replicas (ADR-009), move this to
  * Cloudflare rate-limiting rules or a shared store.
  */
 export function rateLimit(opts: {

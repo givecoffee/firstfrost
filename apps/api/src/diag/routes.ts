@@ -1,5 +1,5 @@
 /**
- * Fault routes for the Week 08 alert demo and QA (ADR-014). Mounted only when
+ * Fault routes for the alert demo and QA (ADR-014). Mounted only when
  * DIAG_ROUTES=true, which compose sets for local and CI runs and never in production.
  *
  *   GET /api/diag/fast            200 at once

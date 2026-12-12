@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-// Garden locations and nightly-low forecasts (AD371 Week 07, ADR-013).
+// Garden locations and nightly-low forecasts (ADR-013).
 
 /**
  * A garden's location is kept to one decimal place: about 11 km north to south, a town

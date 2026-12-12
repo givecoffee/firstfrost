@@ -1,10 +1,10 @@
-# Week 06 QA script and video run sheet
+# QA walkthrough: Background frost checks
 
-Target length 5:00–7:00, webcam and screen both visible. Before recording: Docker running, two terminals at the repo root, the app open in Chrome or Firefox with DevTools on the **Network** tab, and the RabbitMQ management UI in a second browser tab. The timestamps match the brief's submission template.
+Before you start: Docker running, two terminals at the repo root, the app open in Chrome or Firefox with DevTools on the **Network** tab, and the RabbitMQ management UI in a second browser tab.
 
-`sh scripts/mq-qa.sh` runs checks 1–4 below in one go against the full stack and prints PASS or FAIL for each, with the queue depths and the worker log. Run it once before recording; on camera, do the steps by hand so the viewer sees each one happen.
+`sh scripts/mq-qa.sh` runs checks 1–4 below in one go against the full stack and prints PASS or FAIL for each, with the queue depths and the worker log. To watch each result happen, do the steps by hand.
 
-## Setup (off camera)
+## Setup
 
 ```sh
 sh scripts/init-secrets.sh            # adds the three RabbitMQ passwords and secrets/rabbitmq_users.json
@@ -23,14 +23,14 @@ The management UI and `rabbitmqctl list_queues` refresh their counts about every
 
 If your RabbitMQ volume is from before the retry queue was added, the old `frost.checks` keeps its old arguments: `docker compose down`, `docker volume rm firstfrost_rabbitmqdata`, and start again.
 
-## 0:00 – 1:30 · Architecture and AI audit
+## Architecture and AI audit
 
 - README "Frost checks" section: the diagram, left to right. Client → REST producer (API) → `frost.jobs` → `frost.checks` → worker → Postgres (`frost_checks`, the status store), and the poll back. Name the two side paths: the retry queue and the dead-letter queue.
 - `apps/api/src/frost/routes.ts`: insert as `queued`, publish, wait for the broker's confirm, return **202**. It never waits for the work.
 - `apps/worker/src/consumer.ts`: `noAck: false`, and the `ch.ack` after the result is saved.
-- [docs/ai-disclosure/week-06.md](../ai-disclosure/week-06.md): the prompt, then **one** flaw from your findings and its fix. The strongest one to show is the retry loop: a requeued nack never counted toward the delivery limit, so a job that always failed would have looped forever.
+- [docs/ai-disclosure/frost-check-queue.md](../ai-disclosure/frost-check-queue.md): **one** flaw from your findings and its fix. The strongest one to show is the retry loop: a requeued nack never counted toward the delivery limit, so a job that always failed would have looped forever.
 
-## 1:30 – 3:15 · Live asynchronous flow
+## Live asynchronous flow
 
 | #   | Test                    | How                                                                                                                                                     | Expect                                                                                                         |
 | --- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -43,7 +43,7 @@ If your RabbitMQ volume is from before the retry queue was added, the old `frost
 
 To get the cookie for curl: DevTools → Application → Cookies → `__Host-ff_session` (the full stack sets `COOKIE_SECURE=true`), passed as `-b "__Host-ff_session=<value>"`; or log in with `curl -c jar.txt` and use `-b jar.txt`.
 
-## 3:15 – 5:15 · QA checklist: buffering and the worker crash
+## QA checklist: buffering and the worker crash
 
 | #   | Test                            | How                                                                                                                                                                                                                   | Expect                                                                                                                                                                          |
 | --- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -62,10 +62,10 @@ To get the cookie for curl: DevTools → Application → Cookies → `__Host-ff_
 
 Bring RabbitMQ back after 4c (`docker compose start rabbitmq`) before running 4d.
 
-## 5:15 – 6:30 · Takeaways
+## Trade-offs
 
 - **What the queue buys:** the API's job is one insert and one confirmed publish, so it answers in milliseconds whatever the worker is doing. A burst becomes a backlog instead of timeouts, and a stopped worker means "later", not "error".
 - **What it costs:** eventual consistency (the page has to poll, and "queued" is a real state the UI must explain), another stateful service to run and secure, and failure modes that only exist with a broker: duplicates, poison messages, a job the broker has but the database doesn't (or the reverse). Name the dual write and the outbox fix from ADR-012.
 - **Heuristic:** queue the work when the caller doesn't need the answer to finish its own request, and when the work can be slow, can fail on its own, or comes in bursts.
 
-UI heuristics to name while showing these: visibility of system status (Queued, Checking, the result, all announced to screen readers), user control (the page stays usable, the button can't double-submit), and plain-language errors (503: "Try again in a minute").
+UI heuristics in play: visibility of system status (Queued, Checking, the result, all announced to screen readers), user control (the page stays usable, the button can't double-submit), and plain-language errors (503: "Try again in a minute").
