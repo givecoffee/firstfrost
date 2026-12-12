@@ -38,12 +38,13 @@ I ran this week on my Windows PC: Git Bash on MSYS2 UCRT64, with Docker Desktop.
 
 What I checked and confirmed on the same run:
 
+- **Password storage:** I read the hashing settings in `apps/api/src/auth/password.ts`, and they were working: Argon2id with 19 MiB of memory (`memoryCost: 19_456`), 2 passes and 1 lane, with a random salt in each hash.
 - **Server-side enforcement:** a demo account got 403 from an admin route, 200 after `pnpm admin:promote`, and 403 again after `pnpm admin:promote --demote`.
 - **Token safety:** a forged `ff_session` cookie on `/api/me` got 401.
 - **Request checks:** a login with another site's `Origin` got 403, and a form-encoded login got 415.
 - **Tests:** `pnpm test` passed 159 of 159 (core 24, autoscaler 13, API 109, worker 13).
 
-I didn't check password storage or error leakage by hand on this run. Claude's audit of those is in the next section, kept apart from my own findings.
+I didn't check error leakage by hand on this run. Claude's audit of it is in the next section, kept apart from my own findings.
 
 ## Claude's audit against my checklist
 
