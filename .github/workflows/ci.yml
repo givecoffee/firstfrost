@@ -36,6 +36,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test:unit
+      # init-secrets.sh against an openssl that writes CRLF, as on Windows.
+      - run: sh scripts/test-init-secrets.sh
       - run: pnpm build
 
   integration:

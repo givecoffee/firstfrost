@@ -53,6 +53,13 @@ const rabbit = (user: string) => ({
 })
 
 let owner: pg.Client // ff_migrator: sets up rows the way the API would have
+// pg's warning for a query sent while the same client is still busy with another. It's
+// deprecated now and an error in pg 9, so this file fails if anything here causes it.
+const overlapping: string[] = []
+const onWarning = (w: Error) => {
+  if (w.message.includes('client is already executing a query')) overlapping.push(w.message)
+}
+process.on('warning', onWarning)
 let db: DB // ff_app, like the worker container
 let api: ChannelModel // ff_api: may only publish to frost.jobs
 let pub: ConfirmChannel
@@ -100,6 +107,8 @@ afterEach(async () => {
 })
 
 afterAll(async () => {
+  process.off('warning', onWarning)
+  expect(overlapping, 'a pg.Client was sent a query while it was busy').toEqual([])
   await owner?.query('DELETE FROM users WHERE id = $1', [userId]) // cascades to the jobs
   await owner?.end()
   await db?.destroy()
@@ -213,7 +222,11 @@ describe('a queued check', () => {
   })
 
   it('works through a burst of five one at a time, in order of arrival', async () => {
-    const ids = await Promise.all([-1, -2, -3, -4, -5].map((low) => queuedJob(low)))
+    // One after another: `owner` is a single pg.Client, and it can run only one query at a
+    // time. Starting all five at once queued queries on a busy client, which pg warns is
+    // deprecated and will be an error in pg 9.
+    const ids: string[] = []
+    for (const low of [-1, -2, -3, -4, -5]) ids.push(await queuedJob(low))
     for (const id of ids) await publish({ v: 1, jobId: id }, id)
     expect(await depth(FROST_QUEUE)).toBe(5) // waiting in the buffer, no worker yet
     await startWorker()

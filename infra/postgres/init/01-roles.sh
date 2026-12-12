@@ -10,7 +10,9 @@ set -eu
 # Read the passwords into variables first: a failed $(cat) inside a command's
 # arguments doesn't trip set -e, and the roles would be created with empty passwords.
 read_secret() {
-  value=$(cat "/run/secrets/$1") || {
+  # tr drops a CR as well as the newline, so the password set here is the one the API and
+  # the migrator send: they read the same file and trim it (see scripts/init-secrets.sh).
+  value=$(tr -d '\r\n' < "/run/secrets/$1") || {
     echo "01-roles.sh: can't read /run/secrets/$1 (see scripts/init-secrets.sh)" >&2
     exit 1
   }

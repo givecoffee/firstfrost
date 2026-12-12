@@ -293,7 +293,9 @@ Requires Node 26, pnpm 10.28 (`npm install -g pnpm@10.28.0`; Node 26 no longer s
 git clone git@github.com:givecoffee/firstfrost.git && cd firstfrost
 pnpm install
 
-# 1. Generate DB passwords into ./secrets and create .env (both gitignored)
+# 1. Generate DB passwords into ./secrets and create .env (both gitignored).
+#    Safe to re-run. It also repairs secrets that an older version wrote with Windows
+#    line endings, and says when the database volume has to be made again.
 sh scripts/init-secrets.sh
 
 # 2. Start Postgres, MongoDB, RabbitMQ and Valkey for local dev
