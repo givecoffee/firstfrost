@@ -33,9 +33,21 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
+No problems from runs on my own hardware are on record for this feature. Claude's audit against this checklist is in the next section, kept apart from my own findings until I confirm them.
+
+## Claude's audit against my checklist
+
+Claude went through the checklist above after the build, by reading the code and config and the QA scripts that CI runs. Claude's workspace couldn't run Docker, so an item marked _in CI_ was shown by [CI's full-stack QA on main](https://github.com/givecoffee/firstfrost/actions/runs/48905376640); everything else was read, not run. These are Claude's findings, not mine, until I confirm them. **Open** marks something that isn't fixed yet.
+
+- **Multi-stage build and caching:** all three Dockerfiles copy the package files and install before they copy the source.
+- **Root user:** the API and worker run as `node` (1000) and the edge as `nobody` (65534); RabbitMQ, Valkey and the proxy run as fixed non-root users. _In CI:_ `container-qa.sh` 1b and 1e. Postgres and MongoDB start as root and their own entrypoints switch to their service users, and those two keep Docker's default capabilities.
+- **Image bloat:** the API and worker images are `scratch` with only `node`, with no shell or npm. _In CI:_ `container-qa.sh` 1d. **Open, minor:** the edge image is `caddy:2.10-alpine`, so it still has busybox's shell and `apk`, and it's the one container on the public network. Its health check uses busybox `wget`, so removing them needs another health check.
+- **Secrets:** `.dockerignore` keeps `.env`, `secrets/` and key files out of the build context, and no Dockerfile holds a secret or a secret `ARG`. No problem found.
+- **Limits and probes:** every service has CPU, memory and process limits. _In CI:_ `container-qa.sh` 5a. **Open, minor:** every long-running service has a health check except the egress proxy, which has none in Compose.
+
 ## Claude's mistakes and fixes
 
-What Claude got wrong or missed while building this, how each one was caught, and the fix. Each row starts with its kind: **Bug**; **Security**, a gap someone could use; **Wrong assumption**, code or a test built on a belief that wasn't true; or **Wrong claim**, something Claude stated as fact that wasn't (a hallucination). This is Claude's record, kept apart from my own review above, and each row has a way to see the mistake again.
+What Claude got wrong or missed while building this, how each one was caught, and the fix. Each row starts with its kind: **Bug**; **Security**, a gap someone could use; **Wrong assumption**, code or a test built on a belief that wasn't true; or **Wrong claim**, something Claude stated as fact that wasn't (a hallucination). This is Claude's record, kept apart from my own review and Claude's audit above, and each row has a way to see the mistake again.
 
 | #   | What Claude got wrong                                                                                                                                                                                                                                                            | How it was caught                                                                                                                                                                                                                                      | Fix                                                                                                                                                                                                                      |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

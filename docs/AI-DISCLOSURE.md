@@ -70,15 +70,25 @@ Mistakes in the write-ups, found when Claude checked the [rebuild spec](https://
 | A failing job goes to the dead-letter queue after 4 deliveries. | The worker marks it `failed` and dead-letters it on the third failed attempt.                                                         |
 | Journal entries are append-only.                                | The owner can edit an entry's note and delete an entry. My backend brief makes logs append-only, so the spec now names the departure. |
 
+## Claude's audit against my checklists
+
+After the build, Claude went through the checklist in each log's review section by reading the code and config and CI's QA results. It found 7 open items, none fixed yet, each listed in its log under "Claude's audit against my checklist" for me to confirm:
+
+- **Load balancer:** a 503 the API sends on purpose, such as when the forecast source is down, benches a healthy replica, so a forecast outage can take every replica out of rotation ([network](ai-disclosure/network-and-load-balancer.md)).
+- **Journals left behind:** a code comment says a sweep removes journals whose garden was deleted while MongoDB was down, but no sweep exists ([gardens](ai-disclosure/gardens-and-journals.md)).
+- **Smaller items:** a journal can keep an old garden name after a rename during a MongoDB outage; the edge image still has a shell and `apk`; the egress proxy has no health check; the `migrate` service logs plain text; and no test restarts RabbitMQ with jobs waiting.
+
+My own review sections note that no problems from runs on my own hardware are on record for these features yet.
+
 ## How the work was done
 
 - **Design:** my documents above, and a claude.ai Project chat where I talked through the choices for accounts and roles.
 - **Implementation:** Claude (Opus model) in Claude Code, working in a cloud workspace. It wrote code, tests and docs on a branch per issue, ran the tests and QA scripts, and opened the pull requests. CI must pass before anything merges.
-- **Review:** my own findings go in each log's review section. Claude's mistakes and fixes are kept in a separate table, each with how it was caught and a way to see it again.
+- **Review:** my own findings go in each log's review section. Claude's audit against my checklist and Claude's mistakes and fixes are kept in separate sections, each mistake with how it was caught and a way to see it again.
 
 ## Logs
 
-Each part has its own log: what Claude produced, my review, and Claude's mistakes with how each was caught and fixed.
+Each part has its own log: what Claude produced, my review, Claude's audit against my checklist, and Claude's mistakes with how each was caught and fixed.
 
 | Part                             | Log                                                                                  |
 | -------------------------------- | ------------------------------------------------------------------------------------ |
