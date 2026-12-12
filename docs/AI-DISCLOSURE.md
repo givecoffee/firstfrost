@@ -52,15 +52,33 @@ The design source for each part is the documents and repos above. Every call tha
 | [Cache & autoscaling](ai-disclosure/forecast-cache-and-autoscaling.md) | Valkey to cache weather lookups (ADR-007); coarse location (rootzone context); Open-Meteo as the forecast source.                                                                                                                                            | Cache-aside with a 900-second TTL and jitter, rounding to 0.1°, single flight, fail-open; the Squid egress allowlist; the Compose autoscaler (2 to 6 replicas at 50% CPU) ([ADR-013](adr/0013-forecast-cache-and-autoscaling.md)).                                                                              |
 | [Logs, metrics & alerts](ai-disclosure/logs-metrics-and-alerts.md)     | pino JSON logs, prom-client metrics, Prometheus, Grafana and Alertmanager, correlation IDs (ADR-007).                                                                                                                                                        | The three symptom alerts and their thresholds, the separate metrics port, the monitoring networks and profile, the diagnostic routes ([ADR-014](adr/0014-logs-metrics-and-alerts.md)).                                                                                                                          |
 
+## What Claude got wrong, and how it was caught
+
+Claude made mistakes in every part. Each log lists them in its "Claude's mistakes and fixes" table, with how each was caught, the fix and a link to the commit or pull request: 44 in the code, its tests and its QA scripts, and 3 in the rebuild spec.
+
+- **How they were caught:** 29 by Claude's own checks and runs while building, 7 by failing tests or the linter, and 8 by CI.
+- **Built bundles weren't started:** three times the tests passed on the TypeScript source while the shipped bundle was broken. `amqplib` and `@redis/client` crashed on start ([frost-check queue](ai-disclosure/frost-check-queue.md) row 2, [cache](ai-disclosure/forecast-cache-and-autoscaling.md) row 7), and minifying turned error names into two letters ([logs](ai-disclosure/logs-metrics-and-alerts.md) row 1).
+- **A pass that wasn't looked at:** Claude called a load spike a pass while 572 requests had failed on database connections ([cache](ai-disclosure/forecast-cache-and-autoscaling.md) row 9). Two QA checks passed or failed on stale or empty reads ([frost-check queue](ai-disclosure/frost-check-queue.md) row 6, [logs](ai-disclosure/logs-metrics-and-alerts.md) row 5).
+- **Wrong beliefs stated as fact:** an out-of-date limit of Nginx ([network](ai-disclosure/network-and-load-balancer.md) row 5), how RabbitMQ counts redeliveries ([frost-check queue](ai-disclosure/frost-check-queue.md) row 1), what PromQL's `>=` returns ([logs](ai-disclosure/logs-metrics-and-alerts.md) row 4) and how zod's `.partial()` treats defaults ([gardens](ai-disclosure/gardens-and-journals.md) row 1).
+- **Security gaps found only when checked:** the API's database role could make any account an admin, and database roles could be created with empty passwords ([accounts](ai-disclosure/accounts-and-roles.md) rows 1 and 5); builds sent the password files to the builder ([images](ai-disclosure/production-images.md) row 1); the host could reach every replica directly ([network](ai-disclosure/network-and-load-balancer.md) row 2).
+
+Mistakes in the write-ups, found when Claude checked the [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/) against the code while writing the rebuild prompts, and fixed in [AD371 PR #103](https://github.com/givecoffee/AD371/pull/103):
+
+| What the spec said                                              | What the code does                                                                                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A finished frost check has status `done`.                       | The status is `completed`.                                                                                                            |
+| A failing job goes to the dead-letter queue after 4 deliveries. | The worker marks it `failed` and dead-letters it on the third failed attempt.                                                         |
+| Journal entries are append-only.                                | The owner can edit an entry's note and delete an entry. My backend brief makes logs append-only, so the spec now names the departure. |
+
 ## How the work was done
 
 - **Design:** my documents above, and a claude.ai Project chat where I talked through the choices for accounts and roles.
 - **Implementation:** Claude (Opus model) in Claude Code, working in a cloud workspace. It wrote code, tests and docs on a branch per issue, ran the tests and QA scripts, and opened the pull requests. CI must pass before anything merges.
-- **Review:** my own findings go in each log's review section. Claude's own pre-check notes are kept in a separate table, each with a way to reproduce it.
+- **Review:** my own findings go in each log's review section. Claude's mistakes and fixes are kept in a separate table, each with how it was caught and a way to see it again.
 
 ## Logs
 
-Each part has its own log: what Claude produced, my review, and Claude's own pre-check notes with a way to reproduce each one.
+Each part has its own log: what Claude produced, my review, and Claude's mistakes with how each was caught and fixed.
 
 | Part                             | Log                                                                                  |
 | -------------------------------- | ------------------------------------------------------------------------------------ |
