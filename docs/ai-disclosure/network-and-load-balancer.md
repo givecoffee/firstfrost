@@ -29,9 +29,21 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
+No problems from runs on my own hardware are on record for this feature. Claude's audit against this checklist is in the next section, kept apart from my own findings until I confirm them.
+
+## Claude's audit against my checklist
+
+Claude went through the checklist above after the build, by reading the code and config and the QA scripts that CI runs. Claude's workspace couldn't run Docker, so an item marked _in CI_ was shown by [CI's full-stack QA on main](https://github.com/givecoffee/firstfrost/actions/runs/48905376640); everything else was read, not run. These are Claude's findings, not mine, until I confirm them. **Open** marks something that isn't fixed yet.
+
+- **Backend reachable only through the load balancer:** the API joins only internal networks with no host address and publishes no port; only the edge publishes, on 127.0.0.1. _In CI:_ `lb-qa.sh` 3a to 3c.
+- **Service discovery:** Caddy asks Docker's DNS for every `api` replica every 2 seconds (`dynamic a`); no IP is in the config.
+- **Timeouts and retries:** a 1-second dial timeout and retries for up to 5 seconds, so a stopped replica doesn't give a 502. _In CI:_ `lb-qa.sh` 2a, 40 of 40 answered while a replica stopped.
+- **Balancing algorithm:** `round_robin`, as the config claims. _In CI:_ `lb-qa.sh` 1.
+- **Open: a deliberate 503 benches a healthy replica.** The passive health check counts any 5xx (`unhealthy_status 5xx`, `max_fails 1`), including the 503s the API sends on purpose when the forecast source or the queue is down. During a forecast outage each forecast request benches the replica that answered it for 10 seconds, so a couple of forecast requests can bench both replicas, and logins and gardens fail too until they come back. Read in the [Caddyfile](../../infra/caddy/Caddyfile), not run. One option is to stop counting 5xx answers and bench a replica only when the connection fails.
+
 ## Claude's mistakes and fixes
 
-What Claude got wrong or missed while building this, how each one was caught, and the fix. Each row starts with its kind: **Bug**; **Security**, a gap someone could use; **Wrong assumption**, code or a test built on a belief that wasn't true; or **Wrong claim**, something Claude stated as fact that wasn't (a hallucination). This is Claude's record, kept apart from my own review above, and each row has a way to see the mistake again.
+What Claude got wrong or missed while building this, how each one was caught, and the fix. Each row starts with its kind: **Bug**; **Security**, a gap someone could use; **Wrong assumption**, code or a test built on a belief that wasn't true; or **Wrong claim**, something Claude stated as fact that wasn't (a hallucination). This is Claude's record, kept apart from my own review and Claude's audit above, and each row has a way to see the mistake again.
 
 | #   | What Claude got wrong                                                                                                                                                                                                                   | How it was caught                                                                                                                                                                               | Fix                                                                                                                                                                                                                                                                                   |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

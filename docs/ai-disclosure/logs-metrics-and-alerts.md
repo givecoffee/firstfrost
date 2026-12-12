@@ -38,9 +38,20 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
+No problems from runs on my own hardware are on record for this feature. Claude's audit against this checklist is in the next section, kept apart from my own findings until I confirm them.
+
+## Claude's audit against my checklist
+
+Claude went through the checklist above after the build, by reading the code and config and the QA scripts that CI runs. Claude's workspace couldn't run Docker, so an item marked _in CI_ was shown by [CI's full-stack QA on main](https://github.com/givecoffee/firstfrost/actions/runs/48905376640); everything else was read, not run. These are Claude's findings, not mine, until I confirm them. **Open** marks something that isn't fixed yet.
+
+- **Structured JSON:** every API and worker log goes through the JSON logger, and `console.*` appears only in the command-line tools. _In CI:_ `obs-qa.sh` 1a. **Open, minor:** the `migrate` service is one of those tools and runs in the production stack, so its lines in `docker compose logs migrate` are plain text.
+- **High-cardinality labels:** `route` is the matched template (`/api/gardens/:id`), unmatched paths share `unmatched`, and unusual methods become `OTHER`. No user id, email or raw path is a label ([metrics.ts](../../apps/api/src/http/metrics.ts)).
+- **Histogram:** request duration is a histogram with a bucket at 0.5 seconds.
+- **Symptom alerts:** no rule fires on CPU or memory. Each has a `for` of 1 or 2 minutes, and the error-rate rule needs more than 0.2 requests a second, so a short blip or two errors at night doesn't page anyone. _In CI:_ the alert rules' unit tests. No problem found.
+
 ## Claude's mistakes and fixes
 
-What Claude got wrong or missed while building this, how each one was caught, and the fix. Each row starts with its kind: **Bug**; **Security**, a gap someone could use; **Wrong assumption**, code or a test built on a belief that wasn't true; or **Wrong claim**, something Claude stated as fact that wasn't (a hallucination). This is Claude's record, kept apart from my own review above, and each row has a way to see the mistake again.
+What Claude got wrong or missed while building this, how each one was caught, and the fix. Each row starts with its kind: **Bug**; **Security**, a gap someone could use; **Wrong assumption**, code or a test built on a belief that wasn't true; or **Wrong claim**, something Claude stated as fact that wasn't (a hallucination). This is Claude's record, kept apart from my own review and Claude's audit above, and each row has a way to see the mistake again.
 
 | #   | What Claude got wrong                                                                                                                                                                                                                                                                                                                                                              | How it was caught                                                                                                                                                                                                         | Fix                                                                                                                                                                                                                                              |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
