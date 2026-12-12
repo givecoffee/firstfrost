@@ -29,7 +29,21 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
-No problems from runs on my own hardware are on record for this feature. Claude's audit against this checklist is in the next section, kept apart from my own findings until I confirm them.
+I ran this week on my Windows PC: Git Bash on MSYS2 UCRT64, with Docker Desktop. I found two bugs, which are fixed in [PR #63](https://github.com/givecoffee/firstfrost/pull/63), and two setup problems that aren't fixed yet.
+
+1. **Migrations failed with a password error on Windows (bug, fixed).** `pnpm migrate` failed with "password authentication failed for user ff_migrator", even on a fresh volume where the init log showed `01-roles.sh` had run. `od -c secrets/db_migrator_password` showed the file ended in `\r \n`. The cause: `scripts/init-secrets.sh` saves what `openssl rand -hex 24` prints, and on my PC that line ends in CRLF. `01-roles.sh` read the file with `$(cat ...)`, which strips only the `\n`, so Postgres stored the password with the `\r` on the end. The API and the migrator trim the file, so they sent it without the `\r`, and the two never matched. The RabbitMQ and Valkey password hashes in the same script stripped only `\n` too, so they had the same problem. MongoDB's init script already trims, so it wasn't affected. My workaround was `sed -i 's/\r$//' secrets/*_password`, deleting `secrets/rabbitmq_users.json` and `secrets/valkey_users.acl`, running `init-secrets.sh` again, `docker compose down -v`, starting the stack and migrating again, and then it worked. The fix in [PR #63](https://github.com/givecoffee/firstfrost/pull/63): the script strips CR when it writes a secret and repairs files that already have one, rebuilds the RabbitMQ and Valkey user files from a repaired password, and says when the database volume has to be made again. The roles script and both hash helpers drop CR as well. `scripts/test-init-secrets.sh` runs the script against an openssl that writes CRLF, and CI runs it.
+2. **The worker tests printed a pg deprecation warning (bug, fixed).** `pnpm test` passed all 13 worker tests but printed "DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0". The cause was in the tests, not the worker: the test "works through a burst of five one at a time" made its five jobs with `Promise.all`, so it sent queries to one `pg.Client` while that client was still busy. In pg 9 that would be an error. The fix in [PR #63](https://github.com/givecoffee/firstfrost/pull/63) makes the five jobs one after another, and the test file now fails if that warning shows up again.
+3. **Port 8080 was already taken (setup, not fixed yet).** Apache holds port 8080 on my PC, and the Week 02 guide and `.env.example` put the API on 8080. I set `PORT=8090` in `.env`, which moves the API. It doesn't move the web app's dev proxy, because `apps/web/vite.config.ts` hard-codes it to `http://127.0.0.1:8080`, so the web app in `pnpm dev` would still look for the API on the old port.
+4. **The guide's start command wasn't enough (setup, not fixed yet).** The Week 02 guide starts only Postgres (`up -d postgres`), but on main `pnpm migrate` and `pnpm dev` also need MongoDB, RabbitMQ and Valkey. The README already starts all four.
+
+What I checked and confirmed on the same run:
+
+- **Server-side enforcement:** a demo account got 403 from an admin route, 200 after `pnpm admin:promote`, and 403 again after `pnpm admin:promote --demote`.
+- **Token safety:** a forged `ff_session` cookie on `/api/me` got 401.
+- **Request checks:** a login with another site's `Origin` got 403, and a form-encoded login got 415.
+- **Tests:** `pnpm test` passed 159 of 159 (core 24, autoscaler 13, API 109, worker 13).
+
+I didn't check password storage or error leakage by hand on this run. Claude's audit of those is in the next section, kept apart from my own findings.
 
 ## Claude's audit against my checklist
 
