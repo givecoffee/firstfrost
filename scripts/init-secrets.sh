@@ -14,17 +14,46 @@ umask 077
 mkdir -p secrets
 chmod 700 secrets
 
+# Line endings: a secret is one line of hex and nothing else. On Windows, an openssl built
+# for Windows ends its output with CRLF, and the readers don't agree on the CR: Node's
+# .trim() drops it, while the Postgres roles script and Postgres's own *_FILE handling keep
+# it. The database then holds a password the API never sends ("password authentication
+# failed for user ff_migrator"). So CR is stripped when a secret is written, and a file
+# that already has one (made by an earlier version of this script) is repaired here.
+cr=$(printf '\r')
+repaired=""
 for name in db_superuser_password db_migrator_password db_app_password \
   mongo_root_password mongo_migrator_password mongo_app_password \
   rabbitmq_admin_password rabbitmq_api_password rabbitmq_worker_password \
   valkey_admin_password valkey_app_password grafana_admin_password; do
   if [ ! -s "secrets/$name" ]; then
-    openssl rand -hex 24 > "secrets/$name"
+    # Into a variable first, so a failing openssl stops the script (set -e) instead of
+    # leaving an empty file behind a pipe that succeeded.
+    value=$(openssl rand -hex 24)
+    printf '%s\n' "$value" | tr -d '\r' > "secrets/$name"
     echo "created secrets/$name"
+  elif grep -q "$cr" "secrets/$name"; then
+    tr -d '\r' < "secrets/$name" > "secrets/$name.tmp"
+    mv "secrets/$name.tmp" "secrets/$name"
+    repaired="$repaired $name"
+    echo "repaired secrets/$name: removed Windows line endings (CR)"
   fi
   # Also fixes files made by earlier versions of this script.
   chmod 644 "secrets/$name"
 done
+
+# The broker and cache user files below are hashes of the passwords, so a hash made from a
+# password that still had its CR is wrong now: delete those files and they're rebuilt below.
+case "$repaired" in *rabbitmq_*) rm -f secrets/rabbitmq_users.json ;; esac
+case "$repaired" in *valkey_*) rm -f secrets/valkey_users.acl ;; esac
+# Postgres and MongoDB set their passwords only when the volume is first made, and that
+# can't be redone from here: the volume has to be made again, which deletes its data.
+case "$repaired" in *db_* | *mongo_*)
+  echo "A database password was repaired. If its volume was made with the old one, run" >&2
+  echo "  docker compose down -v   (deletes the local database data)" >&2
+  echo "then start the stack and run pnpm migrate again." >&2
+  ;;
+esac
 
 # RabbitMQ users (ADR-012). The broker loads users from a definitions file at boot, and that
 # file holds password hashes, not passwords: RabbitMQ's salted SHA-256 format, base64 of a
@@ -33,7 +62,7 @@ done
 rabbit_hash() {
   salt=$(mktemp secrets/.salt.XXXXXX)
   openssl rand 4 > "$salt"
-  { cat "$salt"; tr -d '\n' < "secrets/$1"; } | openssl dgst -sha256 -binary > "$salt.h"
+  { cat "$salt"; tr -d '\r\n' < "secrets/$1"; } | openssl dgst -sha256 -binary > "$salt.h"
   cat "$salt" "$salt.h" | openssl base64 -A
   rm -f "$salt" "$salt.h"
 }
@@ -66,7 +95,7 @@ chmod 644 secrets/rabbitmq_users.json
 # Valkey users (ADR-013). Like RabbitMQ, Valkey reads its users from a file at boot, and the
 # file holds SHA-256 hashes of the passwords, never the passwords. Made once; delete it to
 # rebuild it after changing a password above, then restart valkey.
-valkey_hash() { tr -d '\n' < "secrets/$1" | openssl dgst -sha256 -r | cut -d' ' -f1; }
+valkey_hash() { tr -d '\r\n' < "secrets/$1" | openssl dgst -sha256 -r | cut -d' ' -f1; }
 if [ ! -s secrets/valkey_users.acl ]; then
   # default: off, so nothing gets in without a name and a password.
   # ff_app (the API): GET and SET on forecast:* keys, PING for the health check, and naming
