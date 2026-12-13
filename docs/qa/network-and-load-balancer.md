@@ -12,11 +12,13 @@ Before you start: the full stack running (`docker compose up -d`, see the README
 
 ## Live distribution
 
-| #   | Test                | How                                                                                                                | Expect                                 |
-| --- | ------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
-| 1   | Round-robin         | `for i in $(seq 1 10); do curl -s -D - -o /dev/null http://127.0.0.1:8081/api/healthz \| grep -i x-instance; done` | Two ids, alternating                   |
-| 1b  | Same in the browser | Open `http://127.0.0.1:8081/api/healthz`, refresh a few times                                                      | The `instance` field changes each time |
-| 1c  | Discovery, not IPs  | `API_REPLICAS=3 docker compose up -d`, then repeat test 1                                                          | Three ids; the Caddyfile didn't change |
+| #   | Test                | How                                                                                                                | Expect                                                            |
+| --- | ------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| 1   | Round-robin         | `for i in $(seq 1 10); do curl -s -D - -o /dev/null http://127.0.0.1:8081/api/healthz \| grep -i x-instance; done` | Two ids, about evenly; an occasional repeat is normal (see below) |
+| 1b  | Same in the browser | Open `http://127.0.0.1:8081/api/healthz`, refresh a few times                                                      | The `instance` field changes each time                            |
+| 1c  | Discovery, not IPs  | `API_REPLICAS=3 docker compose up -d`, then repeat test 1                                                          | Three ids; the Caddyfile didn't change                            |
+
+Caddy rotates through the replicas in the order Docker's DNS lists them, and re-reads that list every 2 seconds. Docker shuffles the order on each lookup (`docker exec firstfrost-lb-1 nslookup api` a few times shows it), so after a re-read the rotation can start on the replica that just answered. Over a run the totals stay even, which is what `scripts/lb-qa.sh` checks.
 
 ## Failover and isolation
 

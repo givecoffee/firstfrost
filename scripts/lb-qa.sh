@@ -18,15 +18,27 @@ count=$(printf '%s\n' "$replicas" | grep -c .)
 echo "API replicas running: $count"
 [ "$count" -ge 2 ] || { fail "need at least 2 replicas (docker compose up -d --scale api=2)"; exit 1; }
 
-# 1. Round-robin: 12 requests, every replica answers, and no replica answers twice in a row.
+# 1. Round-robin: 12 requests, every replica answers, and the load is shared evenly.
+# Caddy finds the replicas through Docker's DNS (`dynamic a`, refreshed every 2s) and rotates
+# through them in the order DNS returned them. Docker shuffles that order on each lookup, so
+# when the list refreshes the rotation can start again on the replica that just answered.
+# That makes an occasional back-to-back repeat normal, so this checks the totals instead of
+# a strict A-B-A-B pattern. One curl sends all 12 on one connection, so they usually fit in
+# one refresh window; on a slow shell they can span several.
 seq_file=$(mktemp)
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do instance; done > "$seq_file"
+set --
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do set -- "$@" -o /dev/null "$LB/api/healthz"; done
+curl -s --max-time 10 -w '%header{x-instance}\n' "$@" | tr -d '\r' | grep . > "$seq_file"
 echo "Who answered:"; sort "$seq_file" | uniq -c | sed 's/^/  /'
+answered=$(grep -c . "$seq_file")
 distinct=$(sort -u "$seq_file" | grep -c .)
 repeats=$(uniq -d "$seq_file" | grep -c .)
-[ "$distinct" -eq "$count" ] && [ "$repeats" -eq 0 ] \
-  && pass "1. round-robin across all $count replicas" \
-  || fail "1. round-robin (distinct=$distinct of $count, back-to-back repeats=$repeats)"
+spread=$(sort "$seq_file" | uniq -c | awk 'NR == 1 { lo = hi = $1 } { if ($1 < lo) lo = $1; if ($1 > hi) hi = $1 } END { print hi - lo }')
+if [ "$answered" -eq 12 ] && [ "$distinct" -eq "$count" ] && [ "$spread" -le 2 ]; then
+  pass "1. round-robin: all $count replicas answered, totals within 2 of each other (back-to-back repeats: $repeats)"
+else
+  fail "1. round-robin (answered=$answered of 12, replicas=$distinct of $count, spread=$spread)"
+fi
 
 # 2. Failover: stop one replica in the middle of 40 requests. Every request must still get 200.
 victim=$(printf '%s\n' "$replicas" | head -n 1)
