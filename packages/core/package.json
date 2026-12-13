@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Domain rules and zod schemas shared by web, api, and worker. Pure: no I/O.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./browser": "./src/browser.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
