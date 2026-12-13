@@ -23,13 +23,13 @@ Before you start: Docker 28 or newer running, one terminal at the repo root, and
 
 ## Deployment and health checks
 
-| #   | Test               | How                                                                                             | Expect                                                           |
-| --- | ------------------ | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| 2   | Web page           | Open `http://localhost:8081` in the browser; `curl -i http://localhost:8081/`                   | **200**, the app loads, `Content-Security-Policy` in the headers |
-| 2b  | Health             | `curl -i http://localhost:8081/api/healthz`                                                     | **200**, `"status":"ok"`, the `version` you built                |
-| 2c  | Container hostname | Refresh `http://localhost:8081/api/healthz` a few times                                         | `instance` (the container's hostname) changes between replicas   |
-| 2d  | Health in Docker   | `docker compose ps`                                                                             | `(healthy)` on every running service                             |
-| 2e  | DevTools           | Network tab on the app: status codes, the `Cache-Control` on `/assets/*`, timings. Console tab. | 200s, `immutable` on assets, no console errors                   |
+| #   | Test               | How                                                                                             | Expect                                                                                            |
+| --- | ------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 2   | Web page           | Open `http://localhost:8081` in the browser; `curl -i http://localhost:8081/`                   | **200**, the app loads, `Content-Security-Policy` in the headers                                  |
+| 2b  | Health             | `curl -i http://localhost:8081/api/healthz`                                                     | **200**, `"status":"ok"`, the `version` you built                                                 |
+| 2c  | Container hostname | Refresh `http://localhost:8081/api/healthz` a few times                                         | `instance` (the container's hostname) changes between replicas, each with its own `uptimeSeconds` |
+| 2d  | Health in Docker   | `docker compose ps`                                                                             | `(healthy)` on every running service                                                              |
+| 2e  | DevTools           | Network tab on the app: status codes, the `Cache-Control` on `/assets/*`, timings. Console tab. | 200s, `immutable` on assets, no console errors                                                    |
 
 ## Scaling and self-healing
 
