@@ -10,6 +10,10 @@ secrets/
 *.pem
 *.key
 *.p12
+# curl cookie jars from the QA steps: they hold a login session.
+jar
+jar.txt
+cookies.txt
 
 # Installed or built on the host: the image installs and builds its own.
 **/node_modules

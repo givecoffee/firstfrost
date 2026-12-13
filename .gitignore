@@ -13,6 +13,10 @@ secrets/
 *.pem
 *.key
 *.p12
+# curl cookie jars from the QA steps: they hold a login session.
+jar
+jar.txt
+cookies.txt
 
 # Logs and OS/editor noise
 *.log

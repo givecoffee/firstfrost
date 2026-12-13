@@ -17,6 +17,35 @@ Claude proposed these and I reviewed and kept them ([ADR-010](../adr/0010-produc
 - A `containers` CI job that builds both images, starts the stack and runs both QA scripts and a rolling update
 - Dependabot for base image digests, ADR-010, the README sections, [docs/qa/production-images.md](../qa/production-images.md) and this file
 
+## Prompts
+
+**Build**
+
+```text
+Act as a senior platform engineer and container security specialist. I need production container images and a Docker Compose deployment for FirstFrost, a pnpm monorepo with a Hono API on Node.js, a React 19 + Vite web app, a RabbitMQ worker, PostgreSQL, MongoDB and Valkey, fronted by a Caddy load balancer on one Linux VPS.
+
+The images must include:
+
+Lean, hardened builds:
+- Multi-stage Dockerfiles that copy the package manifests and install before copying source, so dependency layers stay cached.
+- API and worker runtimes that start FROM scratch with only the node binary, the shared libraries it links against, the bundle and its external runtime packages: no shell, no package manager, no apk.
+- Base images pinned by digest, a non-root user in every image, and a .dockerignore that keeps .env files, secrets and host build output out of the build context.
+- Images tagged with the git commit (never latest), and the commit shown in /api/healthz as the version.
+
+Runtime behaviour:
+- /api/healthz reporting the replica's container hostname and its uptime in seconds, so a restart is visible.
+- A health check, CPU and memory limits, a restart policy and a read-only root filesystem on every long-running service, with all capabilities dropped and no-new-privileges set.
+- API replicas scaled with a variable, and a rolling-update script that starts new replicas, waits until they are healthy and only then retires the old ones, so a broken build never takes the site down.
+
+Provide the Dockerfiles, the Compose changes, an ADR for the image and orchestration choices, a QA script that proves non-root processes, no shell or npm, image size, scaling to 3, recovery from a crash and resource limits against a running stack, and step-by-step instructions to run and verify it on Windows (Git Bash, Docker Desktop) and on the server.
+```
+
+**Review**
+
+```text
+Act as a senior DevSecOps reviewer. Audit these Dockerfiles and the Compose file against a running stack and report each item as pass or fail with the command output as evidence: layer caching order, the user every process runs as (docker top, not the Dockerfile), what ships in each final image (shell, package manager, build tools), whether any secret can reach the build context or an image layer (build once with and once without .dockerignore and list what was sent), CPU and memory limits and health checks on every service, and whether a crashed replica is restarted while the site keeps answering. Measure image size in a way that reads the same on Docker Desktop and in CI.
+```
+
 ## Flaws, hallucinations and fixes I found
 
 <!--
@@ -33,7 +62,26 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
-No problems from runs on my own hardware are on record for this feature. Claude's audit against this checklist is in the next section, kept apart from my own findings until I confirm them.
+I ran this week on my Windows PC: Git Bash on MSYS2 UCRT64, with Docker Desktop (Engine 29.10.1, containerd image store). I found two problems in Claude's work that are fixed, one claim that was wrong, and one gap that isn't fixed yet.
+
+1. **The image size check failed on Docker Desktop (fixed).** `scripts/container-qa.sh` check 1c read `docker image inspect -f '{{.Size}}'` and failed above 260 MB. On my PC that value was 267124571 (267 MB) for the API image, while CI reported 60 MB for the same build, so the check passed in CI and would have failed for me. `docker image ls` showed why: Docker Desktop's image store lists a disk usage (267 MB) and a content size (60.1 MB), and `.Size` means one or the other depending on the store. [PR #73](https://github.com/givecoffee/firstfrost/pull/73) measures the unpacked filesystem instead (`docker export` piped to `wc -c`), which reads 192 MB on my PC and in CI, against a 210 MB budget.
+2. **The API image is not smaller than `node:26-alpine` (wrong claim, fixed).** The QA message and the docs said the API image was 237 MB beside 252 MB for `node:26-alpine` alone. Measured the same way, unpacked, the API image is 192 MB and `node:26-alpine` is 182 MB: the `node` binary alone is 146 MB, and the app adds its bundle and runtime packages. What the `scratch` runtime actually buys is what isn't there: no shell, no npm and no `apk`, which `docker run --rm firstfrost-api:<tag> sh` and `npm -v` showed (`executable file not found`). PR #73 removed the comparison and put the unpacked sizes in the README and ADR-010: api 192 MB, web 59 MB, worker 165 MB.
+3. **A curl cookie jar was in the build context (fixed).** `git status` after the `.dockerignore` test showed an untracked `jar` file in the repo root. It's the cookie jar from the Week 02 login steps (`curl -c jar`), so it holds a test login session, and neither `.dockerignore` nor `.gitignore` covered it, so every build sent it to the builder. No Dockerfile copies the repo root, so it never reached an image. I deleted it, and this change adds `jar`, `jar.txt` and `cookies.txt` to both ignore files.
+4. **The egress proxy has no health check (not fixed yet).** `docker compose up --wait` printed `Healthy` for `firstfrost-egress-1`, but Compose prints that for any running container that has no check. `docker compose ps` showed it as plain `Up` with no health status, and `compose.yaml` has no `healthcheck` for `egress`. Every other long-running service has one.
+
+What I checked and confirmed on the same run:
+
+- **Secrets and the build context:** I built a throwaway image that copies the whole build context and lists it. With `.dockerignore` in place, Docker sent 219.77 kB (868 KB unpacked) and `.env` and `secrets/` weren't there. With the file moved away, it sent 180.08 MB (213.6 MB unpacked), and `.env` and every file in `secrets/` were copied. No Dockerfile has a secret or a secret build argument.
+- **Multi-stage build and caching:** all three Dockerfiles copy the package files and install before the source. Rebuilds reused the cached layers: after I pulled a change that touched only scripts and docs, which aren't in the build context, all three images rebuilt in about 2 seconds.
+- **Root user:** `docker top` showed the API and worker as UID 1000 (`node`), Caddy as 65534 (`nobody`) and RabbitMQ as 100. `container-qa.sh` 1b and 1e passed.
+- **Image bloat:** neither `sh` nor `npm` exists in the API or worker image (1d passed). Images are tagged with the commit (`firstfrost-api:2783458`), and `/api/healthz` reports the same commit as `version`.
+- **Health:** `/api/healthz` returned `ok` with the container hostname (`instance`), `uptimeSeconds` and Postgres, MongoDB, RabbitMQ and Valkey all `ok`. In a private browser window the page loaded with a Content-Security-Policy, `/assets` files had `Cache-Control: public, max-age=31536000, immutable`, and the Console showed no issues.
+- **Limits and probes:** every container has CPU and memory limits (5a), and every root filesystem is read-only except Postgres's (5b).
+- **Scaling and self-healing:** at 3 replicas the load balancer sent traffic to all 3. When I crashed a replica from inside (`process.kill(1,'SIGTERM')`), Docker restarted it and its restart count read 1, while my request loop printed only 200. `container-qa.sh` measured the same: the crashed replica was healthy again in 5 seconds, and 60 of 60 requests answered 200. After `docker kill` the replica stayed down, as Docker intends for a manual stop, and the site still answered 200.
+- **Rolling update and rollback:** rolling back to the previous commit's images and forward again started new replicas, waited until they were healthy and only then retired the old ones, with no failed request in my loop. One thing to watch: `rolling-update.sh` uses the `FF_TAG` the shell holds, and my terminal still had the older tag from an earlier step, so the first roll forward went to the old version. The script prints the tag it uses, which is how I caught it; naming the tag (`FF_TAG=2783458 sh scripts/rolling-update.sh`) fixed it.
+- **Full QA:** `sh scripts/container-qa.sh` passed every check on my PC.
+
+I didn't check Claude's open finding about the shell in the edge image by hand. It stays in Claude's audit below until I do.
 
 ## Claude's audit against my checklist
 
@@ -58,6 +106,8 @@ What Claude got wrong or missed while building this, how each one was caught, an
 | 5   | **Wrong assumption.** The self-healing check expected a `docker kill` to be restarted. With Compose it isn't: Docker records it as a deliberate stop and no restart policy applies, with `SIGKILL` or `SIGINT`. A crash (the process dying on its own) is restarted in 6 to 8 s. | Claude's self-healing test. To see it: `docker kill <api>` then `docker ps -a`: it stays exited. `docker exec <api> node -e "process.kill(1,'SIGTERM')"`: it comes back.                                                                               | Documented in [ADR-010](../adr/0010-production-images-and-compose.md). `container-qa.sh` tests both, and shows the site answering 200 either way. Shipped in [PR #43](https://github.com/givecoffee/firstfrost/pull/43). |
 | 6   | **Bug.** `docker compose up -d` with a new image replaces every replica at once. With a build that never got healthy, 240 of 250 requests got 502.                                                                                                                               | Claude's broken-rollout test. To see it: build an image whose command never listens, then `FF_TAG=<that tag> docker compose up -d --no-deps api` while curling in a loop.                                                                              | `scripts/rolling-update.sh`: new replicas first, old ones retired only after the new ones are healthy; a broken build is removed. Shipped in [PR #43](https://github.com/givecoffee/firstfrost/pull/43).                 |
 | 7   | **Bug.** Testing that script with the broken build still showed 4 of 225 requests as 502. Two broken replicas in Docker's DNS could use up Caddy's two retries (`lb_retries 2`, Claude's own setting from the load balancer work).                                               | The same broken-rollout test, run through the script. To see it: put `lb_retries 2` back in the Caddyfile, rebuild the web image and run the broken rollout from row 6 with the script.                                                                | Removed the retry cap; Caddy keeps trying for up to 5 s. The same test: 222 of 222 answered 200. Shipped in [PR #43](https://github.com/givecoffee/firstfrost/pull/43).                                                  |
+| 8   | **Bug.** `container-qa.sh` check 1c measured the image with `docker image inspect .Size`, which is the download size on some image stores and the disk usage on Docker Desktop. It passed in CI (60 MB) and failed on Rae's PC (267 MB) for the same image.                      | Rae's run on Docker Desktop. To see it: `docker image inspect -f '{{.Size}}' firstfrost-api:<tag>` beside the DISK USAGE and CONTENT SIZE columns of `docker image ls`.                                                                                | 1c measures the unpacked filesystem with `docker export`: 192 MB on both. Shipped in [PR #73](https://github.com/givecoffee/firstfrost/pull/73).                                                                         |
+| 9   | **Wrong claim.** The QA message and docs said the API image was smaller than `node:26-alpine` alone (237 MB beside 252 MB). Unpacked, it is 192 MB beside 182 MB; the `node` binary is 146 MB of it.                                                                             | Rae's run, then measuring both images the same way. To see it: `docker export $(docker create <image>) \| wc -c` for each.                                                                                                                             | The comparison is gone; the docs give unpacked sizes and say the gain is no shell, npm or `apk`. Shipped in [PR #73](https://github.com/givecoffee/firstfrost/pull/73).                                                  |
 
 ## How it was tested
 
