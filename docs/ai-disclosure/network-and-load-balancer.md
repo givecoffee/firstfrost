@@ -14,6 +14,40 @@ Claude proposed these and I reviewed and kept them ([ADR-009](../adr/0009-networ
 - `scripts/lb-qa.sh`: the four QA checks as one script
 - ADR-009, the README topology section, [docs/qa/network-and-load-balancer.md](../qa/network-and-load-balancer.md) and this file
 
+## Prompts
+
+**Build**
+
+```text
+Act as a senior network systems architect. I need a segmented multi-container network topology with reverse-proxy load balancing for FirstFrost, a Hono API on Node.js with a React web app and PostgreSQL, run with Docker Compose on one Linux VPS that the internet reaches through a Cloudflare Tunnel.
+
+The architecture must include:
+
+Three fixed subnets:
+- edge (172.31.10.0/24): the only public tier, reachable from the host.
+- app (172.31.20.0/24): internal, with Docker's isolated gateway mode, so neither the internet nor the host can reach it.
+- data (172.31.30.0/24): internal and isolated, for PostgreSQL and migrations only.
+
+A Caddy load balancer:
+- The only service on both edge and app, publishing 127.0.0.1:8081 so the host's reverse proxy and the tunnel need no change.
+- Upstreams found through Docker's DNS by service name, never by container IP, so scaling needs no config change.
+- Round-robin, a short dial timeout, bounded retries and passive health checks, so a stopped replica never becomes a 502.
+- X-Forwarded-For set from the real client address, so per-client rate limits keep working behind it.
+
+At least two API replicas:
+- Scaled with an API_REPLICAS variable (default 2), on app and data only, with no published ports and no route to the internet.
+- An X-Instance header on every response and the instance id in /api/healthz, so I can see which replica answered.
+- Read-only containers with every capability dropped and no-new-privileges set.
+
+Provide the Compose changes, the Caddyfile, the API change with a test, an ADR for the topology, a QA script that proves round-robin, failover, isolation and health checks against a running stack, and step-by-step instructions to run and test it on Windows with Docker Desktop and on the server.
+```
+
+**Review**
+
+```text
+Act as a senior QA engineer. Verify the load balancer and network isolation on a running stack and report each check as pass or fail with the command output as evidence: count which replica answers over repeated requests (Docker's DNS may shuffle the replica order, so judge by totals), stop one replica under load and confirm no 5xx, confirm no replica is reachable except through the load balancer (published ports, the host's network and the public network), and confirm both health endpoints return 200 and the browser console is clean. Docker Desktop runs containers in a VM, so test reachability from inside Docker's host network as well as from my shell.
+```
+
 ## Flaws, hallucinations and fixes I found
 
 <!--
@@ -29,7 +63,7 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
-I ran this week on my Windows PC on December 12: Git Bash on MSYS2 UCRT64, with Docker Desktop (Engine 29.10.1) and Apache holding port 8080. I found three problems in Claude's work, all fixed, and one small one that isn't fixed yet.
+I ran this week on my Windows PC: Git Bash on MSYS2 UCRT64, with Docker Desktop (Engine 29.10.1) and Apache holding port 8080. I found three problems in Claude's work, all fixed, and one small one that isn't fixed yet.
 
 1. **The round-robin check was too strict (fixed).** `scripts/lb-qa.sh` failed check 1 on my PC even though the two replicas split 12 requests exactly 6/6, because the same replica answered twice in a row three times and the check allowed no repeats. Running `nslookup api` six times inside `firstfrost-lb-1` showed why: Docker's DNS returned the two replica addresses in a different order twice in six lookups. Caddy's `dynamic a` keeps the order DNS gives it and re-reads it every 2 seconds, and `round_robin` works down that list, so after a re-read it can start on the replica that just answered. Requests from Git Bash are slow enough that the 12 could span several re-reads. The load balancer was right; the check assumed a strict A-B-A-B pattern. [PR #68](https://github.com/givecoffee/firstfrost/pull/68) sends the 12 requests on one connection and passes when every replica answers and their totals are within 2, and still reports repeats. The QA doc explains the shuffle. After the fix the same run passed with 6/6 and no repeats.
 2. **The isolation checks didn't fit Docker Desktop (fixed).** Two parts of check 3 were wrong for my PC. Check 3c failed if anything answered on host port 8080, and Apache does, though it isn't FirstFrost (it answers 404 with no `X-Instance` header). Check 3b curls each replica's address from my shell, which proves nothing on Docker Desktop, because the containers run inside a VM that my shell can't reach whatever the network settings are. [PR #66](https://github.com/givecoffee/firstfrost/pull/66) makes 3c fail only when a FirstFrost replica answers on 8080, and adds check 3d, which asks from inside the Docker host (`docker run --network host`). It first reaches the load balancer on the public network, so a pass can't come from a probe that never worked.

@@ -383,7 +383,7 @@ Steps for each item are in [docs/qa/accounts-and-roles.md](docs/qa/accounts-and-
 
 ## QA checklist: network tiers and load balancing
 
-Steps are in [docs/qa/network-and-load-balancer.md](docs/qa/network-and-load-balancer.md). `sh scripts/lb-qa.sh` runs all four against a live stack. Manual results are from my run on Windows with Docker Desktop, on Dec 12, 2026.
+Steps are in [docs/qa/network-and-load-balancer.md](docs/qa/network-and-load-balancer.md). `sh scripts/lb-qa.sh` runs all four against a live stack. Manual results are from my run on Windows with Docker Desktop.
 
 | Check                                                        | Script result (automated run) | Manual result                                               |
 | ------------------------------------------------------------ | ----------------------------- | ----------------------------------------------------------- |

@@ -14,6 +14,40 @@ Claude proposed these and I reviewed and kept them: the session parameters in AD
 - Integration tests against a real Postgres, one per QA checklist item
 - ADR-005 (sessions), ADR-006 (Kysely), this file's structure, `docs/qa/accounts-and-roles.md` (then `docs/QA.md`), the README
 
+## Prompts
+
+**Build**
+
+```text
+Act as a senior application security engineer and TypeScript backend architect. I need authentication and role-based access control for FirstFrost, a pnpm monorepo with a Hono API on Node.js, a React 19 + Vite web app and PostgreSQL in Docker Compose, using Kysely as the query layer.
+
+The implementation must include:
+
+Server-side sessions (no auth library, no JWTs):
+- A random 256-bit token in an httpOnly, SameSite=Lax cookie, with Secure and the __Host- prefix in production.
+- Only the token's SHA-256 hash stored in Postgres, a new token on every login, deletion on logout, and a 30-day sliding expiry.
+
+Password handling:
+- Argon2id at the OWASP baseline (19 MiB, 2 iterations, 1 lane) with a 12 to 128 character policy.
+- The same 401 and a similar response time for an unknown email and a wrong password.
+
+Two roles, user and admin:
+- The role read from the database on every request, so a demotion applies on the next request.
+- Every admin route guarded on the server, and admins created only through a server-side CLI, never through the API.
+
+Request and database hardening:
+- Origin checks on state-changing requests (403), JSON-only bodies (415), schema validation with zod (400), and rate limits on login and signup (429).
+- Least-privilege Postgres roles: a migrator that owns the schema and an app role with column-limited grants, Postgres on an internal network, and secrets mounted as Docker secret files.
+
+Provide the plain SQL migrations, the API and web code, integration tests against a real Postgres with one test per negative case, ADRs for the session design and the query layer, a QA checklist, and step-by-step instructions to run and verify it on Windows (Git Bash, Docker Desktop) and on Linux.
+```
+
+**Review**
+
+```text
+Act as a security reviewer. Audit the authentication build against this checklist: password storage, server-side enforcement of every admin route, token and secret safety, and error leakage between an unknown email and a wrong password. For each item, cite the file, say whether it holds and how you confirmed it, and for anything that doesn't hold, propose the fix with a test that fails before it and passes after.
+```
+
 ## Flaws, hallucinations and fixes I found
 
 <!--
