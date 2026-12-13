@@ -412,22 +412,22 @@ Steps are in [docs/qa/production-images.md](docs/qa/production-images.md). `sh s
 
 ## QA checklist: gardens, plantings and journals
 
-Steps are in [docs/qa/gardens-and-journals.md](docs/qa/gardens-and-journals.md). `sh scripts/data-qa.sh` runs them against a live stack and prints what each database stored; CI runs it on every pull request.
+Steps are in [docs/qa/gardens-and-journals.md](docs/qa/gardens-and-journals.md). `sh scripts/data-qa.sh` runs them against a live stack and prints what each database stored; CI runs it on every pull request. Manual results are from my run on Windows with Docker Desktop.
 
-| Check                                                                     | Script result (automated run) | Manual result |
-| ------------------------------------------------------------------------- | ----------------------------- | ------------- |
-| SQL create, read (3NF join), update, delete through the API               | ✅                            |               |
-| A failed planting rolls back the whole garden                             | ✅                            |               |
-| Foreign keys refuse an orphan and a crop in use; delete cascades          | ✅                            |               |
-| SQL-looking input stored as text                                          | ✅                            |               |
-| MongoDB create, read, update, delete; five entry kinds                    | ✅                            |               |
-| Validator rejects a bad document (code 121); `ff_app` can't drop it       | ✅                            |               |
-| Journal list uses the `owner_recent` index                                | ✅                            |               |
-| Garden rename reaches the journals; deleting a planting drops its journal | ✅                            |               |
-| MongoDB down: gardens keep working, journals 503, repaired once it's back | ✅                            |               |
-| Another account gets 404 for every garden, planting and journal route     | ✅                            |               |
-| Whole script                                                              | ✅ 45/45                      |               |
-| DevTools and the UI heuristics                                            | yours to check                |               |
+| Check                                                                     | Script result (automated run) | Manual result                                                        |
+| ------------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------- |
+| SQL create, read (3NF join), update, delete through the API               | ✅                            | ✅ created two gardens (201), 3-table join in `psql`, rename, delete |
+| A failed planting rolls back the whole garden                             | ✅                            | script only                                                          |
+| Foreign keys refuse an orphan and a crop in use; delete cascades          | ✅                            | ✅ orphan and Kale delete refused; 0 plantings after delete          |
+| SQL-looking input stored as text                                          | ✅                            | ✅ Postgres log shows bound `$1` parameters                          |
+| MongoDB create, read, update, delete; five entry kinds                    | ✅                            | ✅ 5 entries, then 4: `entryCount` matched                           |
+| Validator rejects a bad document (code 121); `ff_app` can't drop it       | ✅                            | ✅ insert refused; drop unauthorized                                 |
+| Journal list uses the `owner_recent` index                                | ✅                            | ✅ `explain`: IXSCAN `owner_recent`                                  |
+| Garden rename reaches the journals; deleting a planting drops its journal | ✅                            | script only (no rename in the app yet)                               |
+| MongoDB down: gardens keep working, journals 503, repaired once it's back | ✅                            | ✅ after PR #75; before it, 500s and a journal left behind           |
+| Another account gets 404 for every garden, planting and journal route     | ✅                            | script only                                                          |
+| Whole script                                                              | ✅ 45/45                      | ✅ 45/45 on my PC                                                    |
+| DevTools and the UI heuristics                                            | in the browser                | ✅ 200, 201, 400, 404; phone layout fixed in PR #76                  |
 
 ## QA checklist: background frost checks
 

@@ -78,7 +78,7 @@ After the build, Claude went through the checklist in each log's review section 
 - **Fixed, journals left behind:** a code comment said a sweep removes journals whose garden was deleted while MongoDB was down, but no sweep existed; the journal list now removes them, and repairs a garden name a rename missed ([gardens](ai-disclosure/gardens-and-journals.md)).
 - **Still open, smaller items:** the edge image still has a shell and `apk`; the egress proxy has no health check; the `migrate` service logs plain text; and no test restarts RabbitMQ with jobs waiting.
 
-My own review sections note that no problems from runs on my own hardware are on record for these features yet.
+My own review sections hold what I found running each part on my PC. Accounts and roles, the network and load balancer, production images, and gardens and journals have my findings; the frost-check queue, the forecast cache and autoscaling, and logs, metrics and alerts don't have any yet. For gardens and journals I confirmed the MongoDB outage problem on my PC and found three more: the garden page didn't fit a phone (fixed in [PR #76](https://github.com/givecoffee/firstfrost/pull/76)), the data check gave confusing errors without `jq` (fixed in PR #75), and gardens can't be renamed in the app (still open).
 
 ## How the work was done
 

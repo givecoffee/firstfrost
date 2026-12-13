@@ -18,6 +18,37 @@ Claude proposed these and I reviewed and kept them ([ADR-011](../adr/0011-polygl
 - `apps/api/test/gardens.test.ts` (33 tests) and `scripts/data-qa.sh` (36 checks, also run in CI; 45 after PR #75)
 - ADR-011, the README sections, [docs/qa/gardens-and-journals.md](../qa/gardens-and-journals.md) and this file
 
+## Prompts
+
+**Build**
+
+```text
+Act as a senior backend architect specializing in polyglot persistence. FirstFrost is a pnpm monorepo with a Hono API on Node.js, a React 19 + Vite web app, PostgreSQL 18 and MongoDB 8, deployed with Docker Compose. Design and implement gardens, plantings and a growing journal per planting, with full CRUD through the API and the web app.
+
+Requirements:
+
+Relational model (PostgreSQL):
+- crops, gardens and plantings in third normal form, with UUIDv7 primary keys, a foreign key on every relationship and an explicit ON DELETE rule for each: deleting a garden cascades to its plantings, a crop that is in use cannot be deleted.
+- An index for every foreign key and every list query, CHECK constraints for value ranges, and garden names unique per owner, ignoring case.
+- Every query parameterized through the query builder; every read and write scoped to the signed-in owner.
+
+Document model (MongoDB):
+- One journal document per planting, keyed by the planting's id, with entries of different kinds (water, feed, observe, harvest, frost) embedded, each holding only its own fields.
+- A $jsonSchema validator that rejects unknown fields, a size cap enforced in the same atomic update that appends an entry, and an index for listing an owner's most recent journals.
+- A least-privilege database user for the API that can read and write journals but cannot drop or reconfigure the collection.
+
+Cross-store behaviour:
+- Postgres stays the source of truth. Define what happens to a journal when its garden or planting is renamed or deleted, and what the API answers when MongoDB is unavailable, so a MongoDB outage never breaks gardens.
+
+Deliverables: the migration, the MongoDB setup, the API routes with tests against real databases, the web pages, an ADR for the two-store design, a QA script that proves each constraint against a running stack, and steps to run and verify it on Windows with Git Bash and Docker Desktop.
+```
+
+**Review**
+
+```text
+Act as a senior data engineer reviewing a polyglot persistence design before release. Audit the PostgreSQL schema, the MongoDB collection and the API code that spans both, against a running stack, and report each item as pass or fail with the query or command output as evidence: normalization and any duplicated fact, every foreign key and its delete rule, an index for every foreign key and list query, parameterized queries (show the server log), validator and least-privilege behaviour in MongoDB, whether the document can grow without limit, and what each endpoint does when one database is stopped mid-request, including what is left behind in the other store and how the load balancer reacts. Check the web app at phone width as well.
+```
+
 ## Flaws, hallucinations and fixes I found
 
 <!--
@@ -35,7 +66,20 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
-No problems from runs on my own hardware are on record for this feature. Claude's audit against this checklist is in the next section, kept apart from my own findings until I confirm them.
+I ran this week on my Windows PC: Git Bash, with Docker Desktop and the full stack behind the load balancer on port 8081. I found four problems in Claude's work. Three are fixed, and one gap isn't fixed yet.
+
+1. **A MongoDB outage broke more than journals (fixed).** With MongoDB stopped, `GET /api/journals` answered 500 "Something went wrong." after 5.02 seconds, both times, where a database being down should say so with a 503. Renaming and then deleting a garden both answered 500, so the app told me they failed. When MongoDB came back, the deleted garden's journal was still in my list, under the garden's old name: the rename never reached it, and nothing cleaned it up, although a code comment and ADR-011 said otherwise. In Claude's run the load balancer also benched each API replica that answered 500, so the gardens page went down with the journals; on my PC gardens still answered 200. [PR #75](https://github.com/givecoffee/firstfrost/pull/75) fixed all of it. After the merge, `data-qa.sh` checks 5a to 5i passed on my PC: journals answer 503 with "Journals are unavailable right now. Try again in a few minutes.", gardens keep loading, a rename answers 200 and a delete 204, and once MongoDB is back the journal shows the new name and the deleted garden's journal is gone.
+2. **The garden page didn't fit a phone (fixed).** At phone width in the DevTools device toolbar, the plantings table ran off the right edge, so the Journal and Delete buttons were off screen and I couldn't open a journal at all. [PR #76](https://github.com/givecoffee/firstfrost/pull/76) shows each planting as a card on narrow screens, with its buttons underneath, and moves focus to the journal when it opens. After the merge the page fit my phone view.
+3. **The data check failed with confusing errors when `jq` was missing (fixed).** My Git Bash didn't have `jq`, which `data-qa.sh` uses to read ids from the API's answers. The script didn't check for it, so every id came back empty and the run printed 23 failures, most of them 404s, that pointed at the API instead of the missing tool. PR #75 now stops before the first request and names the missing tool. With `jq` installed, all 45 checks passed.
+4. **Gardens can't be renamed in the app (not fixed yet).** `PATCH /api/gardens/:id` exists and the journals follow a rename, but the web app has no rename control; the only caller is the forecast page, which sets the location. I renamed my garden from the DevTools console with a `fetch` call to test it.
+
+What I checked and confirmed on the same run:
+
+- **Foreign keys:** a three-table join in `psql` returned each planting with its garden and the crop's frost tolerance. Inserting a planting for a garden that doesn't exist failed on `plantings_garden_id_fkey`, deleting Kale while it was planted failed on `plantings_crop_id_fkey` (RESTRICT), and after I deleted a garden its plantings count was 0 (CASCADE).
+- **Injection:** with `log_statement = 'all'`, the Postgres log showed the garden and planting inserts from the app with `$1`, `$2` placeholders and the values on a separate `DETAIL: Parameters` line, so no value was ever part of the SQL text.
+- **The document store:** `findOne` returned a whole journal in one read. After I added five entries, `entryCount` and `entries.length` were both 5, and after I deleted one, both were 4, because one atomic update changes both. Inserting a document with a bad id, an extra `admin` field and missing fields failed validation, `db.journals.drop()` as the API's user was refused as unauthorized, and `explain` on the journal list showed an index scan on `owner_recent`.
+- **Status codes:** in DevTools, loading gardens answered 200, adding a journal entry 201, an empty garden name 400 and a made-up garden id 404.
+- **Full QA:** `sh scripts/data-qa.sh` passed all 36 checks before PR #75 and all 45 after it.
 
 ## Claude's audit against my checklist
 
@@ -49,7 +93,7 @@ Claude went through the checklist above after the build, by reading the code and
 - **IDs:** a UUIDv7 carries its creation time, so an id shows roughly when a row was made; every read also checks the owner, so that doesn't expose anything. A journal's `_id` is its planting's id on purpose, one journal per planting. No problem found.
 - **Fixed, wrong claim in a code comment:** the garden delete's comment said journals left behind are removed by "the next garden delete or the sweep in ADR-011". Neither happened: ADR-011 only said a cleanup job could find them, no such job existed, and a deleted garden can't be deleted again.
 
-Claude checked the Week 05 run before my run on Dec 13, this time with Docker, the dev databases and the API running, and found more in the same area. These are Claude's findings until I confirm them on my PC; all are fixed in [PR #75](https://github.com/givecoffee/firstfrost/pull/75), and `data-qa.sh` checks 5a to 5i show each one.
+Claude checked the run before mine, this time with Docker, the dev databases and the API running, and found more in the same area. I saw the first three on my own PC (finding 1 above); all four are fixed in [PR #75](https://github.com/givecoffee/firstfrost/pull/75), and `data-qa.sh` checks 5a to 5i show each one.
 
 - **Fixed, wrong claim in ADR-011:** it said a journal left behind is "unreachable through the API". It isn't: `GET /api/journals` lists by owner from MongoDB alone, so the deleted garden's journal still showed in the list. Since PR #75 the list checks its journals against Postgres and removes the ones whose planting is gone.
 - **Fixed, a change that happened reported as an error:** with MongoDB stopped, renaming or deleting a garden committed in Postgres, then the journal update threw, and the API answered 500 "Something went wrong." after 5 seconds. The garden was renamed or gone, but the person was told it failed. The same was true for a planting's label and delete. Now the journal side is a logged follow-up step, and the request answers 200 or 204.
@@ -74,4 +118,6 @@ One later mistake is in the [rebuild spec](https://givecoffee.github.io/AD371/re
 
 ## How it was tested
 
-The dev Postgres and MongoDB from `compose.dev.yaml`, as the same least-privilege users the API uses in production. `pnpm --filter @firstfrost/api test`: 63 tests (30 earlier, 33 new). `scripts/data-qa.sh` against the API running natively: 36 of 36 checks passed. The container images couldn't be built in Claude's workspace (package downloads fail certificate checks there), so the full-stack run of `data-qa.sh` is CI's `containers` job. The web pages were type-checked, linted and built, but not opened in a browser.
+Claude: the dev Postgres and MongoDB from `compose.dev.yaml`, as the same least-privilege users the API uses in production, then the full container stack. The API suite passes against real databases, including four MongoDB outage tests from PR #75, and CI runs `scripts/data-qa.sh` (45 checks) against the full stack on every pull request. The phone layout was checked in a headless browser at 320, 393 and 1280 pixels wide.
+
+Me: the full stack on Docker Desktop, the checks above by hand in `psql`, `mongosh`, curl and Chrome DevTools, and `data-qa.sh` before and after the fixes.
