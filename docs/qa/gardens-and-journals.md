@@ -56,14 +56,15 @@ docker compose exec mongo sh -c 'mongosh -u ff_app -p "$(cat /run/secrets/mongo_
 
 ## QA checklist and trade-offs
 
-| #   | Test                         | How                                                                      | Expect                                                                      |
-| --- | ---------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| 17  | Another account's data       | Log in as a second account and open the first garden's URL               | "Garden not found" (404, not 403)                                           |
-| 18  | Bad input                    | Empty name; Feb 30 as a date; an observation with no note                | Field messages, 400                                                         |
-| 19  | Long text                    | A 120-character label and a long note                                    | Wraps; table stays on screen at 375 px                                      |
-| 20  | Health                       | `curl -s localhost:8080/api/healthz`                                     | `checks: { postgres: ok, mongo: ok }`                                       |
-| 21  | Mongo down, gardens still up | `docker compose stop mongo`, reload Gardens, then healthz                | Gardens load; journal shows an error; healthz 200 with `mongo: unavailable` |
-| 22  | Whole suite                  | `sh scripts/data-qa.sh` (or with `BASE` and `COMPOSE` for the dev stack) | 36 PASS                                                                     |
+| #   | Test                          | How                                                                                                           | Expect                                                                                                                           |
+| --- | ----------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 17  | Another account's data        | Log in as a second account and open the first garden's URL                                                    | "Garden not found" (404, not 403)                                                                                                |
+| 18  | Bad input                     | Empty name; Feb 30 as a date; an observation with no note                                                     | Field messages, 400                                                                                                              |
+| 19  | Long text                     | A 120-character label and a long note                                                                         | Wraps; table stays on screen at 375 px                                                                                           |
+| 20  | Health                        | `curl -s localhost:8080/api/healthz`                                                                          | `checks: { postgres: ok, mongo: ok }`                                                                                            |
+| 21  | Mongo down, gardens still up  | `docker compose stop mongo`; open Journal, reload Gardens, rename one garden and delete another; then healthz | Journal: "Journals are unavailable right now" (503); Gardens load, rename 200, delete 204; healthz 200 with `mongo: unavailable` |
+| 21b | Mongo back, journals repaired | `docker compose up -d --wait mongo`, open Journal                                                             | The renamed garden's journal shows the new name; the deleted garden's journal is gone                                            |
+| 22  | Whole suite                   | `sh scripts/data-qa.sh` (or with `BASE` and `COMPOSE` for the dev stack)                                      | 45 PASS                                                                                                                          |
 
 For the terminal check, watch the `pnpm dev:api` window: one JSON log line per request with its status and request id, and no driver warnings. Queries are parameterized (Kysely binds every value), so no user text appears inside SQL.
 

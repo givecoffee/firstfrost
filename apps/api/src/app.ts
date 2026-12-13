@@ -12,10 +12,12 @@ import { forecastRoutes } from './forecast/routes.ts'
 import { frostRoutes } from './frost/routes.ts'
 import { fail } from './http/errors.ts'
 import { createMetrics, recordRequests, routeLabel, type Metrics } from './http/metrics.ts'
+import { isMongoUnavailable } from './journal/mongo.ts'
 import { journalRoutes } from './journal/routes.ts'
 import type { AppEnv, Deps } from './http/types.ts'
 
 const VERSION = process.env.GIT_SHA ?? 'dev'
+const JOURNALS_DOWN = 'Journals are unavailable right now. Try again in a few minutes.'
 
 export function createApp(deps: Deps) {
   const metrics = deps.metrics ?? createMetrics()
@@ -94,7 +96,10 @@ export function createApp(deps: Deps) {
       ),
       timeout(deps.mongo.db.command({ ping: 1 })).then(
         () => true,
-        () => false,
+        (err: unknown) => {
+          isMongoUnavailable(err, () => deps.mongo.db.client) // reopens a closed client
+          return false
+        },
       ),
       deps.queue.ping(),
       deps.cache.ping(),
@@ -166,6 +171,12 @@ export function createApp(deps: Deps) {
 
   app.notFound((c) => fail(c, 404, 'Not found.'))
   app.onError((err, c) => {
+    // MongoDB holds only the journals, so its outage is a 503 in plain words, the same as a
+    // broker or forecast outage, and gardens keep working (ADR-011).
+    if (isMongoUnavailable(err, () => deps.mongo.db.client)) {
+      logger.warn({ requestId: c.get('requestId'), route: routeLabel(c), err }, 'mongo unavailable')
+      return fail(c, 503, JOURNALS_DOWN)
+    }
     // Full error in the log, stack included, never in the response. The request id links
     // the two, and this line to the request line above.
     logger.error({ requestId: c.get('requestId'), route: routeLabel(c), err }, 'unhandled error')

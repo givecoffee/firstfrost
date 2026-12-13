@@ -8,6 +8,11 @@
 #   BASE=http://127.0.0.1:8080 COMPOSE="docker compose -f compose.yaml -f compose.dev.yaml" \
 #     sh scripts/data-qa.sh                                (pnpm dev:api against the dev databases)
 set -u
+# Without jq every id below comes back empty and the run fails in a long cascade of 404s,
+# so stop before the first request and say which tool is missing.
+for tool in curl jq; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "data-qa.sh needs $tool on PATH. Install it, then run this again." >&2; exit 2; }
+done
 COMPOSE=${COMPOSE:-docker compose}
 BASE=${BASE:-http://127.0.0.1:8081}
 failed=0
@@ -114,6 +119,43 @@ check "4b. its plantings are gone (ON DELETE CASCADE)" \
   "$(psql_q -tAc "SELECT count(*) FROM plantings WHERE garden_id = '$garden'")" 0
 check "4c. its journals are gone (the API's cleanup)" \
   "$(mongo_q "print(db.journals.countDocuments({ gardenId: '$garden' }))")" 0
+
+# ---- 5. MongoDB down: only the journals go ---------------------------------
+# Postgres is the source of truth. With MongoDB stopped, gardens keep working (through the
+# load balancer too: a 503 from the API doesn't bench a replica), journal requests get a
+# 503 in plain words, and garden changes still succeed. Once MongoDB is back, the owner's
+# journal list repairs what the outage left undone.
+api POST /api/gardens "$A" "{\"name\":\"Outage kept $run\",\"plantings\":[{\"cropId\":\"$kale\",\"plantedOn\":\"2026-09-20\"}]}" >/dev/null
+kept=$(body .garden.id) kept_p=$(body '.garden.plantings[0].id')
+api POST /api/gardens "$A" "{\"name\":\"Outage gone $run\",\"plantings\":[{\"cropId\":\"$garlic\",\"plantedOn\":\"2026-10-15\"}]}" >/dev/null
+gone=$(body .garden.id) gone_p=$(body '.garden.plantings[0].id')
+api POST "/api/plantings/$kept_p/journal" "$A" '{}' >/dev/null
+api POST "/api/plantings/$gone_p/journal" "$A" '{}' >/dev/null
+
+$COMPOSE stop mongo >/dev/null 2>&1
+check "5a. MongoDB down: the journal list" "$(api GET /api/journals "$A")" 503
+check "5b. ...says so in plain words" "$(body .error)" "Journals are unavailable right now. Try again in a few minutes."
+ok=0
+for _ in 1 2 3; do
+  api GET /api/journals "$A" >/dev/null
+  [ "$(api GET /api/gardens "$A")" = 200 ] && ok=$((ok + 1))
+done
+check "5c. gardens still load between journal requests" "$ok" 3
+check "5d. rename a garden" "$(api PATCH "/api/gardens/$kept" "$A" "{\"name\":\"Outage renamed $run\"}")" 200
+check "5e. delete a garden" "$(api DELETE "/api/gardens/$gone" "$A")" 204
+check "5f. ...gone from Postgres" "$(psql_q -tAc "SELECT count(*) FROM gardens WHERE id = '$gone'")" 0
+
+$COMPOSE up -d --wait mongo >/dev/null 2>&1
+for _ in $(seq 1 20); do
+  [ "$(api GET /api/journals "$A")" = 200 ] && break
+  sleep 1
+done
+check "5g. MongoDB back: the journal list" "$(api GET /api/journals "$A")" 200
+check "5h. ...shows the new garden name" \
+  "$(body "[.journals[] | select(.id == \"$kept_p\")][0].garden.name")" "Outage renamed $run"
+check "5i. ...and the deleted garden's journal is gone" \
+  "$(mongo_q "print(db.journals.countDocuments({ _id: '$gone_p' }))")" 0
+api DELETE "/api/gardens/$kept" "$A" >/dev/null
 
 echo
 [ "$failed" -eq 0 ] && echo "All data checks passed." || echo "Some data checks FAILED."

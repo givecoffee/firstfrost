@@ -13,7 +13,14 @@ import {
   type EntryKind,
   type FrostTolerance,
 } from '@firstfrost/core'
-import { MongoClient, type Collection, type Db } from 'mongodb'
+import {
+  MongoClient,
+  MongoNetworkError,
+  MongoServerSelectionError,
+  MongoTopologyClosedError,
+  type Collection,
+  type Db,
+} from 'mongodb'
 
 export interface EntryDoc {
   id: string
@@ -56,6 +63,37 @@ export interface Mongo {
 }
 
 export const JOURNALS = 'journals'
+
+/**
+ * True when MongoDB can't be reached from this process (down, restarting, or the network to
+ * it is gone), as opposed to a query it refused. The API answers these with 503, like a
+ * broker or forecast outage, and a garden change that already committed in Postgres still
+ * succeeds.
+ *
+ * One case needs a nudge. The driver connects on first use, and if that first connect fails
+ * (MongoDB was down the first time this process used it), the driver closes the client: every
+ * later operation throws MongoTopologyClosedError, even once MongoDB is back. An explicit
+ * connect() reopens it, so pass a way to get the client and one is started in the background; the next
+ * request after MongoDB returns works again.
+ */
+export function isMongoUnavailable(err: unknown, client?: () => MongoClient): boolean {
+  if (err instanceof MongoTopologyClosedError) {
+    if (client) reopen(client())
+    return true
+  }
+  return err instanceof MongoServerSelectionError || err instanceof MongoNetworkError
+}
+
+const reopening = new WeakSet<MongoClient>()
+function reopen(client: MongoClient) {
+  if (reopening.has(client)) return
+  reopening.add(client)
+  // Still down: the next failed request or health check tries again.
+  client
+    .connect()
+    .catch(() => undefined)
+    .finally(() => reopening.delete(client))
+}
 
 export function createMongo(s: MongoSettings): Mongo {
   // Users live in the admin database with roles scoped to this one (infra/mongo/init).

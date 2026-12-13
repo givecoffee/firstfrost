@@ -75,7 +75,7 @@ Tested on Docker 29:
 
 - **A crash** (the process dies: an error, the kernel's out-of-memory killer, a signal from outside Docker) is restarted by `restart: unless-stopped`. The replica was back and healthy in 6 to 8 s, and 60 of 60 requests through the load balancer got 200 meanwhile.
 - **`docker kill`** is recorded by Docker as the operator stopping the container on purpose, like `docker stop`. No restart policy brings it back (tested with `SIGKILL` and `SIGINT`). The load balancer routes around it (no failed requests), and the next `docker compose up -d` recreates it.
-- **An unhealthy replica** that hasn't crashed is not replaced by Compose. Caddy's passive health check (ADR-009) benches it for 10 s each time a request to it fails to connect or gets a 5xx.
+- **An unhealthy replica** that hasn't crashed is not replaced by Compose. Caddy's passive health check (ADR-009) benches it for 10 s each time a request to it fails to connect or gets a 500, 502 or 504.
 
 Automatic replacement after `docker kill`, and replacement of unhealthy containers, need a reconciling orchestrator. That's the main thing Kubernetes or Swarm would add.
 

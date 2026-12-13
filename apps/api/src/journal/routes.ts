@@ -58,12 +58,46 @@ export function journalRoutes({ db, mongo }: Deps) {
 
   /** Your journals, most recently written first, without their entries. */
   app.get('/journals', async (c) => {
+    const ownerId = owner(c)
     const docs = await journals
-      .find({ ownerId: owner(c) }, { projection: { entries: 0 } })
+      .find({ ownerId }, { projection: { entries: 0 } })
       .sort({ updatedAt: -1 })
       .limit(200)
       .toArray()
-    return c.json({ journals: docs.map(toSummary) })
+    if (docs.length === 0) return c.json({ journals: [] })
+    // A garden change that commits in Postgres while MongoDB is down leaves the journal
+    // side undone (gardens/routes.ts). Check the list against Postgres, the source of truth,
+    // by primary key: drop journals whose planting is gone and bring copied names up to
+    // date. Repairs don't touch updatedAt, so they don't reorder the list.
+    const live = await db
+      .selectFrom('plantings as p')
+      .innerJoin('gardens as g', 'g.id', 'p.garden_id')
+      .select(['p.id', 'p.label', 'g.name as garden_name'])
+      .where('g.owner_id', '=', ownerId)
+      .where(
+        'p.id',
+        'in',
+        docs.map((d) => d._id),
+      )
+      .execute()
+    const byId = new Map(live.map((r) => [r.id, r]))
+    const orphans = docs.filter((d) => !byId.has(d._id)).map((d) => d._id)
+    if (orphans.length > 0) await journals.deleteMany({ _id: { $in: orphans }, ownerId })
+    const kept = []
+    for (const d of docs) {
+      const row = byId.get(d._id)
+      if (!row) continue
+      if (row.garden_name !== d.garden.name || row.label !== d.label) {
+        await journals.updateOne(
+          { _id: d._id, ownerId },
+          { $set: { 'garden.name': row.garden_name, label: row.label } },
+        )
+        d.garden = { name: row.garden_name }
+        d.label = row.label
+      }
+      kept.push(d)
+    }
+    return c.json({ journals: kept.map(toSummary) })
   })
 
   /** Start a planting's journal. The planting must exist in Postgres and be yours. */

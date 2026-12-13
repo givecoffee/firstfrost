@@ -6,7 +6,7 @@
  * Needs: docker compose -f compose.yaml -f compose.dev.yaml up -d postgres mongo
  */
 import { randomUUID } from 'node:crypto'
-import { MongoServerError } from 'mongodb'
+import { MongoClient, MongoServerError } from 'mongodb'
 import { sql } from 'kysely'
 import pg from 'pg'
 import { pino } from 'pino'
@@ -65,6 +65,9 @@ let db: DB // ff_app, like the API
 let ownerDb: DB // ff_migrator, owns the tables
 let mongo: Mongo // ff_app: find/insert/update/remove on journals only
 let app: ReturnType<typeof createApp>
+// The same API with MongoDB unreachable: a client pointed at a closed port, failing fast.
+let deadMongo: MongoClient
+let appMongoDown: ReturnType<typeof createApp>
 const idleQueue: FrostQueue = {
   publish: () => Promise.resolve(),
   ping: () => Promise.resolve(true),
@@ -104,6 +107,17 @@ beforeAll(async () => {
     config,
     logger: pino({ level: 'silent' }),
   })
+  deadMongo = new MongoClient('mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200')
+  const deadDb = deadMongo.db('firstfrost_test')
+  appMongoDown = createApp({
+    db,
+    mongo: { db: deadDb, journals: deadDb.collection<JournalDoc>('journals') },
+    queue: idleQueue,
+    cache: idleCache,
+    forecast: unusedForecast,
+    config,
+    logger: pino({ level: 'silent' }),
+  })
 })
 
 beforeEach(async () => {
@@ -116,12 +130,17 @@ afterAll(async () => {
   await db?.destroy()
   await ownerDb?.destroy()
   await mongo?.client.close()
+  await deadMongo?.close()
 })
 
 // ---- helpers ---------------------------------------------------------------
 
-async function call(method: string, path: string, opts: { body?: unknown; cookie?: string } = {}) {
-  const res = await app.request(path, {
+async function call(
+  method: string,
+  path: string,
+  opts: { body?: unknown; cookie?: string; mongoDown?: boolean } = {},
+) {
+  const res = await (opts.mongoDown ? appMongoDown : app).request(path, {
     method,
     headers: {
       'x-test-ip': randomUUID(),
@@ -647,6 +666,89 @@ describe('MongoDB validator and roles, as the API user', () => {
       .sort({ updatedAt: -1 })
       .explain()
     expect(JSON.stringify(plan.queryPlanner.winningPlan)).toContain('owner_recent')
+  })
+})
+
+// ---- 6. MongoDB down: gardens keep working, journals catch up ---------------
+
+describe('MongoDB outage', () => {
+  it('answers journal requests with 503 in plain words, and gardens still load', async () => {
+    const { cookie } = await user()
+    const { planting } = await gardenWithPlanting(cookie)
+    const list = await call('GET', '/api/journals', { cookie, mongoDown: true })
+    expect(list.status).toBe(503)
+    expect(list.json.error).toMatch(/journals are unavailable/i)
+    const one = await call('GET', `/api/plantings/${planting.id}/journal`, {
+      cookie,
+      mongoDown: true,
+    })
+    expect(one.status).toBe(503)
+    expect((await call('GET', '/api/gardens', { cookie, mongoDown: true })).status).toBe(200)
+  })
+
+  it('reports a rename and a delete that committed in Postgres as done, not as errors', async () => {
+    const { cookie } = await user()
+    const { garden, planting } = await gardenWithPlanting(cookie)
+    await call('POST', `/api/plantings/${planting.id}/journal`, { cookie, body: {} })
+
+    const renamed = await call('PATCH', `/api/gardens/${garden.id}`, {
+      cookie,
+      mongoDown: true,
+      body: { name: 'Front bed' },
+    })
+    expect(renamed.status).toBe(200)
+    expect(renamed.json.garden.name).toBe('Front bed')
+    const relabeled = await call('PATCH', `/api/plantings/${planting.id}`, {
+      cookie,
+      mongoDown: true,
+      body: { label: 'Second sowing' },
+    })
+    expect(relabeled.status).toBe(200)
+    expect(
+      (await call('DELETE', `/api/gardens/${garden.id}`, { cookie, mongoDown: true })).status,
+    ).toBe(204)
+    expect(await count('gardens')).toBe(0)
+    // The journal side couldn't run, so the journal is still there.
+    expect(await mongo.journals.countDocuments({ _id: planting.id })).toBe(1)
+  })
+
+  it("repairs copied names and removes journals left behind on the owner's next list", async () => {
+    const { cookie } = await user()
+    const kept = await gardenWithPlanting(cookie, 'Back bed')
+    const gone = await gardenWithPlanting(cookie, 'Side bed')
+    for (const p of [kept.planting, gone.planting])
+      await call('POST', `/api/plantings/${p.id}/journal`, { cookie, body: {} })
+    const before = await mongo.journals.findOne({ _id: kept.planting.id })
+
+    await call('PATCH', `/api/gardens/${kept.garden.id}`, {
+      cookie,
+      mongoDown: true,
+      body: { name: 'Front bed' },
+    })
+    await call('DELETE', `/api/gardens/${gone.garden.id}`, { cookie, mongoDown: true })
+
+    const r = await call('GET', '/api/journals', { cookie })
+    expect(r.status).toBe(200)
+    expect(r.json.journals).toHaveLength(1)
+    expect(r.json.journals[0]).toMatchObject({
+      id: kept.planting.id,
+      garden: { name: 'Front bed' },
+    })
+    const after = await mongo.journals.findOne({ _id: kept.planting.id })
+    expect(after?.garden.name).toBe('Front bed')
+    expect(after?.updatedAt).toEqual(before?.updatedAt) // a repair doesn't reorder the list
+    expect(await mongo.journals.countDocuments({ _id: gone.planting.id })).toBe(0)
+  })
+
+  it('keeps another account out of the repair', async () => {
+    const a = await user()
+    const b = await user()
+    const { garden, planting } = await gardenWithPlanting(a.cookie)
+    await call('POST', `/api/plantings/${planting.id}/journal`, { cookie: a.cookie, body: {} })
+    await call('DELETE', `/api/gardens/${garden.id}`, { cookie: a.cookie, mongoDown: true })
+    expect((await call('GET', '/api/journals', { cookie: b.cookie })).json.journals).toEqual([])
+    // B's list never touches A's documents, even A's orphan.
+    expect(await mongo.journals.countDocuments({ _id: planting.id })).toBe(1)
   })
 })
 
