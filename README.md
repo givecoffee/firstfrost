@@ -83,36 +83,36 @@ Three images, all built from the repo root, all non-root, each with its own heal
 
 ## API
 
-| Method | Path                                          | Access | Notes                                                                                 |
-| ------ | --------------------------------------------- | ------ | ------------------------------------------------------------------------------------- |
-| GET    | `/api/healthz`                                | public | `checks.postgres`, `.mongo`, `.rabbitmq`, `.valkey`; 503 only when Postgres is down   |
-| GET    | `/api/auth/session`                           | public | `{ user }` or `{ user: null }`                                                        |
-| POST   | `/api/auth/register`                          | public | Always creates role `user`. Rate-limited                                              |
-| POST   | `/api/auth/login`                             | public | Generic 401 for any bad credentials. Rate-limited                                     |
-| POST   | `/api/auth/logout`                            | user   | Deletes the session server-side                                                       |
-| GET    | `/api/me`                                     | user   | 401 when logged out                                                                   |
-| GET    | `/api/admin/users`                            | admin  | 403 for users. Never returns hashes                                                   |
-| GET    | `/api/admin/stats`                            | admin  | Account and session counts                                                            |
-| GET    | `/api/crops`                                  | user   | Reference list: frost tolerance and minimum temperature                               |
-| GET    | `/api/gardens`                                | user   | Your gardens, with planting counts                                                    |
-| POST   | `/api/gardens`                                | user   | Creates a garden and any first plantings in one transaction                           |
-| GET    | `/api/gardens/:id`                            | user   | The garden with its plantings and crops (one join)                                    |
-| PATCH  | `/api/gardens/:id`                            | user   | Rename, change kind, or set or clear the location (rounded to 0.1°)                   |
-| GET    | `/api/gardens/:id/forecast`                   | user   | 7 nightly lows. `X-Cache` HIT, MISS or BYPASS; 409 with no location; 503 if no source |
-| DELETE | `/api/gardens/:id`                            | user   | Cascades to plantings in Postgres, then removes their journals                        |
-| POST   | `/api/gardens/:id/plantings`                  | user   | 400 with a field message for an unknown crop                                          |
-| PATCH  | `/api/plantings/:id`                          | user   | Partial update; fields you leave out stay as they are                                 |
-| DELETE | `/api/plantings/:id`                          | user   | Also removes its journal                                                              |
-| GET    | `/api/journals`                               | user   | Your journals, newest first, without their entries                                    |
-| POST   | `/api/plantings/:id/journal`                  | user   | Starts the MongoDB journal; 409 if it exists                                          |
-| GET    | `/api/plantings/:id/journal`                  | user   | The whole journal in one read                                                         |
-| DELETE | `/api/plantings/:id/journal`                  | user   | Removes the journal, keeps the planting                                               |
-| POST   | `/api/plantings/:id/journal/entries`          | user   | water, feed, observe, harvest or frost; 409 at 500 entries                            |
-| PATCH  | `/api/plantings/:id/journal/entries/:entryId` | user   | Edits an entry's note                                                                 |
-| DELETE | `/api/plantings/:id/journal/entries/:entryId` | user   |                                                                                       |
-| POST   | `/api/gardens/:id/frost-checks`               | user   | `{ "lowC": -2 }`. 202 with `Location` at once; 503 if the queue refuses; 20 a minute  |
-| GET    | `/api/gardens/:id/frost-checks`               | user   | The garden's last checks, newest first                                                |
-| GET    | `/api/frost-checks/:id`                       | user   | `queued`, `processing`, `completed` with the plants at risk, or `failed`              |
+| Method | Path                                          | Access | Notes                                                                                                            |
+| ------ | --------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/healthz`                                | public | `instance`, `uptimeSeconds`, `checks.postgres`, `.mongo`, `.rabbitmq`, `.valkey`; 503 only when Postgres is down |
+| GET    | `/api/auth/session`                           | public | `{ user }` or `{ user: null }`                                                                                   |
+| POST   | `/api/auth/register`                          | public | Always creates role `user`. Rate-limited                                                                         |
+| POST   | `/api/auth/login`                             | public | Generic 401 for any bad credentials. Rate-limited                                                                |
+| POST   | `/api/auth/logout`                            | user   | Deletes the session server-side                                                                                  |
+| GET    | `/api/me`                                     | user   | 401 when logged out                                                                                              |
+| GET    | `/api/admin/users`                            | admin  | 403 for users. Never returns hashes                                                                              |
+| GET    | `/api/admin/stats`                            | admin  | Account and session counts                                                                                       |
+| GET    | `/api/crops`                                  | user   | Reference list: frost tolerance and minimum temperature                                                          |
+| GET    | `/api/gardens`                                | user   | Your gardens, with planting counts                                                                               |
+| POST   | `/api/gardens`                                | user   | Creates a garden and any first plantings in one transaction                                                      |
+| GET    | `/api/gardens/:id`                            | user   | The garden with its plantings and crops (one join)                                                               |
+| PATCH  | `/api/gardens/:id`                            | user   | Rename, change kind, or set or clear the location (rounded to 0.1°)                                              |
+| GET    | `/api/gardens/:id/forecast`                   | user   | 7 nightly lows. `X-Cache` HIT, MISS or BYPASS; 409 with no location; 503 if no source                            |
+| DELETE | `/api/gardens/:id`                            | user   | Cascades to plantings in Postgres, then removes their journals                                                   |
+| POST   | `/api/gardens/:id/plantings`                  | user   | 400 with a field message for an unknown crop                                                                     |
+| PATCH  | `/api/plantings/:id`                          | user   | Partial update; fields you leave out stay as they are                                                            |
+| DELETE | `/api/plantings/:id`                          | user   | Also removes its journal                                                                                         |
+| GET    | `/api/journals`                               | user   | Your journals, newest first, without their entries                                                               |
+| POST   | `/api/plantings/:id/journal`                  | user   | Starts the MongoDB journal; 409 if it exists                                                                     |
+| GET    | `/api/plantings/:id/journal`                  | user   | The whole journal in one read                                                                                    |
+| DELETE | `/api/plantings/:id/journal`                  | user   | Removes the journal, keeps the planting                                                                          |
+| POST   | `/api/plantings/:id/journal/entries`          | user   | water, feed, observe, harvest or frost; 409 at 500 entries                                                       |
+| PATCH  | `/api/plantings/:id/journal/entries/:entryId` | user   | Edits an entry's note                                                                                            |
+| DELETE | `/api/plantings/:id/journal/entries/:entryId` | user   |                                                                                                                  |
+| POST   | `/api/gardens/:id/frost-checks`               | user   | `{ "lowC": -2 }`. 202 with `Location` at once; 503 if the queue refuses; 20 a minute                             |
+| GET    | `/api/gardens/:id/frost-checks`               | user   | The garden's last checks, newest first                                                                           |
+| GET    | `/api/frost-checks/:id`                       | user   | `queued`, `processing`, `completed` with the plants at risk, or `failed`                                         |
 
 Writes must be `Content-Type: application/json` (415 otherwise), except a `DELETE` with no body. Together with the Origin check and the `SameSite=Lax` cookie, that is the CSRF defense. Another account's garden, planting or journal answers 404, never 403, so ids can't be probed.
 

@@ -74,6 +74,7 @@ export function createApp(deps: Deps) {
       service: 'api',
       version: VERSION,
       instance: deps.config.instanceId,
+      uptimeSeconds: Math.floor(process.uptime()),
       time: new Date().toISOString(),
     })
     // Postgres decides the status: without it the API can't even check a session.

@@ -51,7 +51,7 @@ csp=$(curl -s -D - -o /dev/null --max-time 5 "$LB/" | tr -d '\r' | grep -ci '^co
 [ "$csp" -eq 1 ] && pass "2b. web page sends a Content-Security-Policy" || fail "2b. no CSP on the web page"
 body=$(curl -s --max-time 5 "$LB/api/healthz")
 echo "  /api/healthz: $body"
-case "$body" in *'"status":"ok"'*'"instance":"'*) pass "2c. healthz is ok and names the replica (container hostname)" ;;
+case "$body" in *'"status":"ok"'*'"instance":"'*'"uptimeSeconds":'*) pass "2c. healthz is ok and shows the replica (container hostname) and its uptime" ;;
   *) fail "2c. healthz: $body" ;; esac
 
 # 3. Scale to 3 and wait for all three to be healthy.
