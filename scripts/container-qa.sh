@@ -26,9 +26,16 @@ for img in firstfrost-api firstfrost-web firstfrost-worker; do
   case "$user" in ''|root|0|0:*) fail "1b. $img:$TAG runs as '${user:-root}'" ;;
     *) pass "1b. $img:$TAG runs as $user, not root" ;; esac
 done
-size=$(docker image inspect -f '{{.Size}}' "firstfrost-api:$TAG" 2>/dev/null || echo 0)
-[ "$size" -gt 0 ] && [ "$size" -lt 260000000 ] && pass "1c. API image is $((size / 1000000)) MB (node:26-alpine alone is 252 MB)" \
-  || fail "1c. API image size $((size / 1000000)) MB"
+# Measured as the unpacked filesystem (docker export), because `docker image inspect .Size`
+# means different things on different image stores: the download size on some, the disk
+# usage (download plus unpacked) on Docker Desktop.
+size=0
+if cid=$(docker create "firstfrost-api:$TAG" 2>/dev/null); then
+  size=$(docker export "$cid" | wc -c | tr -d ' \r')
+  docker rm "$cid" > /dev/null
+fi
+[ "$size" -gt 0 ] && [ "$size" -lt 210000000 ] && pass "1c. API image unpacks to $((size / 1000000)) MB (budget 210 MB)" \
+  || fail "1c. API image unpacks to $((size / 1000000)) MB (budget 210 MB)"
 for svc in api worker; do
   id=$($COMPOSE ps -q $svc | head -n 1)
   if docker exec "$id" sh -c true > /dev/null 2>&1; then fail "1d. the $svc container has a shell"

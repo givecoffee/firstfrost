@@ -13,13 +13,13 @@ Before you start: Docker 28 or newer running, one terminal at the repo root, and
 
 ## Live build and image inspection
 
-| #   | Test            | How                                                                                            | Expect                                                                  |
-| --- | --------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| 1   | Clean build     | `FF_TAG=1.0.0 GIT_SHA=$(git rev-parse --short HEAD) docker compose build`                      | No warnings or errors                                                   |
-| 1b  | Lean and tagged | `docker image ls 'firstfrost-*'`                                                               | `firstfrost-api:1.0.0` about 237 MB, `firstfrost-web:1.0.0` about 83 MB |
-| 1c  | Nothing extra   | `docker run --rm firstfrost-api:1.0.0 sh` and `docker run --rm firstfrost-api:1.0.0 npm -v`    | Both fail: no shell, no npm                                             |
-| 1d  | Start it        | `FF_TAG=1.0.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true docker compose up -d --wait` | Every service `Healthy`                                                 |
-| 1e  | Not root        | `docker top firstfrost-api-1 -o uid,pid,comm` and `docker top firstfrost-lb-1 -o uid,pid,comm` | UID 1000 (`node`) and 65534 (`nobody`), never 0                         |
+| #   | Test            | How                                                                                            | Expect                                                                                |
+| --- | --------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 1   | Clean build     | `FF_TAG=1.0.0 GIT_SHA=$(git rev-parse --short HEAD) docker compose build`                      | No warnings or errors                                                                 |
+| 1b  | Lean and tagged | `docker image ls 'firstfrost-*'`                                                               | Three images; Docker Desktop lists api at about 267 MB disk usage, 60 MB content size |
+| 1c  | Nothing extra   | `docker run --rm firstfrost-api:1.0.0 sh` and `docker run --rm firstfrost-api:1.0.0 npm -v`    | Both fail: no shell, no npm                                                           |
+| 1d  | Start it        | `FF_TAG=1.0.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true docker compose up -d --wait` | Every service `Healthy`                                                               |
+| 1e  | Not root        | `docker top firstfrost-api-1 -o uid,pid,comm` and `docker top firstfrost-lb-1 -o uid,pid,comm` | UID 1000 (`node`) and 65534 (`nobody`), never 0                                       |
 
 ## Deployment and health checks
 
