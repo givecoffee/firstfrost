@@ -52,6 +52,23 @@ echo
 [ "$seen" -eq 1 ] && pass "2b. the restarted replica is back in rotation" || fail "2b. restarted replica never rejoined"
 
 # 3. Isolation: no replica publishes a port, and the host can't reach one directly.
+# On Docker Desktop (Windows, macOS) the containers run in a VM, so a curl from your own
+# shell can't reach a container address whatever the config says (3b). 3d asks again from
+# inside the Docker host itself (the VM there, the server on Linux), which is the check the
+# isolated gateway actually decides. It runs wget from the load balancer's image, which has
+# it, so nothing is pulled. It first reaches the load balancer on the public network, which
+# has a normal gateway, so a PASS below can't come from a probe that never worked.
+lb_id=$($COMPOSE ps -q lb | head -n 1)
+lb_image=$(docker inspect -f '{{.Config.Image}}' "$lb_id")
+lb_edge_ip=$(docker inspect -f '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{$v.IPAddress}}{{"\n"}}{{end}}' "$lb_id" | sed -n 's/.*_edge //p')
+from_docker_host() {
+  docker run --rm --network host --entrypoint wget "$lb_image" -q -T 3 -O- "$1" > /dev/null 2>&1
+}
+if from_docker_host "http://$lb_edge_ip:8080/lb/healthz"; then
+  pass "3d. probe: the Docker host reaches the load balancer on the public network at $lb_edge_ip"
+else
+  fail "3d. probe: the Docker host couldn't reach the load balancer at $lb_edge_ip, so 3d can't be trusted"
+fi
 for id in $replicas; do
   name=$(docker inspect -f '{{.Name}}' "$id" | tr -d /)
   ports=$(docker port "$id")
@@ -62,10 +79,23 @@ for id in $replicas; do
     else
       pass "3b. host can't reach $name at $ip:8080"
     fi
+    if from_docker_host "http://$ip:8080/api/healthz"; then
+      fail "3d. the Docker host reached $name directly at $ip:8080"
+    else
+      pass "3d. the Docker host can't reach $name at $ip:8080"
+    fi
   done
 done
-curl -s -o /dev/null --max-time 3 http://127.0.0.1:8080/api/healthz \
-  && fail "3c. something answers on host port 8080" || pass "3c. nothing answers on host port 8080"
+# Only a FirstFrost replica sends X-Instance, so another program on port 8080 (a local web
+# server, say) is reported, not counted as a leak.
+on8080=$(curl -s -o /dev/null -D - --max-time 3 http://127.0.0.1:8080/api/healthz | tr -d '\r')
+if printf '%s\n' "$on8080" | grep -qi '^x-instance:'; then
+  fail "3c. a FirstFrost replica answers on host port 8080"
+elif [ -n "$on8080" ]; then
+  pass "3c. no replica on host port 8080 (another program answers there, not FirstFrost)"
+else
+  pass "3c. nothing answers on host port 8080"
+fi
 
 # 4. Health through the load balancer.
 lb=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$LB/lb/healthz")
