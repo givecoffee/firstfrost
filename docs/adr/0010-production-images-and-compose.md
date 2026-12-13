@@ -20,8 +20,8 @@ The requirements: lean multi-stage images, a non-root user, pinned bases, CPU an
 
 | Image            | Built from            | Runtime base                                          | Size   | Runs as          |
 | ---------------- | --------------------- | ----------------------------------------------------- | ------ | ---------------- |
-| `firstfrost-api` | `apps/api/Dockerfile` | empty (`scratch`) + the `node` binary and 4 libraries | 237 MB | `node` (1000)    |
-| `firstfrost-web` | `apps/web/Dockerfile` | `caddy:2.10-alpine`                                   | 83 MB  | `nobody` (65534) |
+| `firstfrost-api` | `apps/api/Dockerfile` | empty (`scratch`) + the `node` binary and 4 libraries | 192 MB | `node` (1000)    |
+| `firstfrost-web` | `apps/web/Dockerfile` | `caddy:2.10-alpine`                                   | 59 MB  | `nobody` (65534) |
 
 The API image is used by both `api` and the one-shot `migrate` service. The web image is the `lb` service.
 
@@ -37,7 +37,7 @@ Every `FROM` names a tag and a digest. A tag can be pushed again with different 
 
 Deleting npm in a later layer doesn't shrink an image: the layer underneath still holds it. `node:26-alpine` is 252 MB with npm deleted or not, and the API image built that way was 286 MB.
 
-Instead, a middle stage copies out of the same pinned Node image just what `node` needs (the binary, musl, libstdc++, libgcc, libatomic, and `passwd`/`group` entries for `root` and `node`), and the runtime stage starts `FROM scratch` with that, the bundle, its three external packages (`pg`, `@node-rs/argon2`, `pino`) and the SQL migrations. The image is 237 MB, of which the `node` binary is 146 MB.
+Instead, a middle stage copies out of the same pinned Node image just what `node` needs (the binary, musl, libstdc++, libgcc, libatomic, and `passwd`/`group` entries for `root` and `node`), and the runtime stage starts `FROM scratch` with that, the bundle, the runtime packages it leaves external, and the SQL migrations. The image unpacks to 192 MB, of which the `node` binary is 146 MB. Sizes in this table are the unpacked filesystem (`docker export`); `docker image inspect` and `docker image ls` report different numbers on different image stores.
 
 There is no shell, package manager or `apk` in it. Someone who gets code execution in the API has `node` and nothing else to work with, and there is no OS package list for a scanner to flag. The cost is debugging: `docker exec sh` doesn't work, so use `docker top`, `docker inspect`, logs, or `docker debug`.
 

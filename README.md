@@ -69,11 +69,11 @@ Security boundaries, outside in:
 
 Three images, all built from the repo root, all non-root, each with its own health check. Details and measurements: [ADR-010](docs/adr/0010-production-images-and-compose.md).
 
-| Image               | Dockerfile               | Runtime                                                          | Size        | User             | Used by          |
-| ------------------- | ------------------------ | ---------------------------------------------------------------- | ----------- | ---------------- | ---------------- |
-| `firstfrost-api`    | `apps/api/Dockerfile`    | `scratch` with only `node` and its 4 libraries; no shell, no npm | 237 MB      | `node` (1000)    | `api`, `migrate` |
-| `firstfrost-web`    | `apps/web/Dockerfile`    | `caddy:2.10-alpine` with the built app and the Caddyfile         | 83 MB       | `nobody` (65534) | `lb`             |
-| `firstfrost-worker` | `apps/worker/Dockerfile` | `scratch` with `node`, the worker bundle and `amqplib`           | built in CI | `node` (1000)    | `worker`         |
+| Image               | Dockerfile               | Runtime                                                          | Size (unpacked) | User             | Used by          |
+| ------------------- | ------------------------ | ---------------------------------------------------------------- | --------------- | ---------------- | ---------------- |
+| `firstfrost-api`    | `apps/api/Dockerfile`    | `scratch` with only `node` and its 4 libraries; no shell, no npm | 192 MB          | `node` (1000)    | `api`, `migrate` |
+| `firstfrost-web`    | `apps/web/Dockerfile`    | `caddy:2.10-alpine` with the built app and the Caddyfile         | 59 MB           | `nobody` (65534) | `lb`             |
+| `firstfrost-worker` | `apps/worker/Dockerfile` | `scratch` with `node`, the worker bundle and `amqplib`           | 165 MB          | `node` (1000)    | `worker`         |
 
 - **Base images** are pinned by digest (`node:26-alpine@sha256:…`, `caddy:2.10-alpine@sha256:…`); Dependabot proposes new digests.
 - **Build stages** copy the package files and install before copying the source, so a code change doesn't reinstall dependencies. `.dockerignore` keeps secrets, `.env` and every `node_modules` out of the build (288 MB down to 0.5 MB).
@@ -400,7 +400,7 @@ Steps are in [docs/qa/production-images.md](docs/qa/production-images.md). `sh s
 | Check                                                                 | Script result (automated run)                          | Manual result |
 | --------------------------------------------------------------------- | ------------------------------------------------------ | ------------- |
 | Image builds cleanly (`docker build --check`: no warnings)            | ✅ both Dockerfiles                                    |               |
-| Images lean and tagged                                                | ✅ api 237 MB, web 83 MB                               |               |
+| Images lean and tagged                                                | ✅ api 192 MB, web 59 MB, worker 165 MB unpacked       |               |
 | Non-root (`docker top`)                                               | ✅ UID 1000 and 65534                                  |               |
 | Web page 200, `/api/healthz` ok, container hostname shown             | ✅                                                     |               |
 | Scale to 3, all healthy, all receive traffic                          | ✅                                                     |               |
