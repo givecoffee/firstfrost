@@ -383,15 +383,15 @@ Steps for each item are in [docs/qa/accounts-and-roles.md](docs/qa/accounts-and-
 
 ## QA checklist: network tiers and load balancing
 
-Steps are in [docs/qa/network-and-load-balancer.md](docs/qa/network-and-load-balancer.md). `sh scripts/lb-qa.sh` runs all four against a live stack.
+Steps are in [docs/qa/network-and-load-balancer.md](docs/qa/network-and-load-balancer.md). `sh scripts/lb-qa.sh` runs all four against a live stack. Manual results are from my run on Windows with Docker Desktop, on Dec 12, 2026.
 
-| Check                                                        | Script result (automated run) | Manual result |
-| ------------------------------------------------------------ | ----------------------------- | ------------- |
-| 10+ requests alternate between replicas (round-robin)        | ✅ 6/6 across 2 replicas      |               |
-| Stop one replica: every request still 200, no 502            | ✅ 40/40                      |               |
-| Stopped replica rejoins after restart                        | ✅                            |               |
-| Host can't reach a replica's port or IP directly             | ✅ refused on every address   |               |
-| Load balancer health 200, API through it 200, clean DevTools | ✅ (DevTools: yours to check) |               |
+| Check                                                        | Script result (automated run) | Manual result                                               |
+| ------------------------------------------------------------ | ----------------------------- | ----------------------------------------------------------- |
+| 10+ requests alternate between replicas (round-robin)        | ✅ 6/6 across 2 replicas      | ✅ 10 requests alternated; 3/3/3 with three replicas        |
+| Stop one replica: every request still 200, no 502            | ✅ 40/40                      | ✅ only 200s while I stopped `api-1`                        |
+| Stopped replica rejoins after restart                        | ✅                            | ✅ both ids answered again                                  |
+| Host can't reach a replica's port or IP directly             | ✅ refused on every address   | ✅ timed out from my shell and from the Docker host network |
+| Load balancer health 200, API through it 200, clean DevTools | ✅ (DevTools: yours to check) | ✅ 200 and 200; Console clean after PR #67                  |
 
 ## QA checklist: production images
 
