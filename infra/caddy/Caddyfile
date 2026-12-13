@@ -56,10 +56,14 @@
 			lb_try_duration 5s
 			lb_try_interval 100ms
 
-			# Passive health: a replica that fails a dial, or answers 5xx, sits out for 10s.
+			# Passive health: a replica that fails a dial, or answers 500, 502 or 504,
+			# sits out for 10s. Not 503: the API sends that on purpose when a shared
+			# dependency (MongoDB, the forecast source, the queue) is down, which every
+			# replica would answer the same, so benching one only takes away the routes
+			# that still work.
 			fail_duration 10s
 			max_fails 1
-			unhealthy_status 5xx
+			unhealthy_status 500 502 504
 
 			transport http {
 				dial_timeout 1s

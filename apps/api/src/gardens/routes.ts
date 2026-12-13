@@ -14,7 +14,7 @@ import {
   type GardenSummary,
   type Planting,
 } from '@firstfrost/core'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { sql, type Kysely } from 'kysely'
 import { ownerId as owner, requireAuth } from '../auth/middleware.ts'
@@ -23,6 +23,7 @@ import type { Database } from '../db/types.ts'
 import { isUuid, parseBody } from '../http/body.ts'
 import { fail } from '../http/errors.ts'
 import type { AppEnv, Deps } from '../http/types.ts'
+import { isMongoUnavailable } from '../journal/mongo.ts'
 
 const DUPLICATE_NAME = 'You already have a garden with that name.'
 const UNKNOWN_CROP = 'Pick a crop from the list.'
@@ -68,7 +69,32 @@ export const toPlanting = (r: PlantingRow): Planting => ({
   updatedAt: r.updated_at.toISOString(),
 })
 
-export function gardenRoutes({ db, mongo }: Deps) {
+export function gardenRoutes({ db, mongo, logger }: Deps) {
+  /**
+   * Postgres is the source of truth, and by the time this runs its change has committed.
+   * MongoDB only holds the journals and their copied names, and Postgres can't reach into
+   * it, so the journal side is a follow-up step. If MongoDB is unreachable, the change still
+   * happened: answer with it, not with an error, and log what was left undone. The owner's
+   * next journal list repairs it (journal/routes.ts). Any other MongoDB error is a bug and
+   * still fails the request.
+   */
+  async function followUp(
+    c: Context<AppEnv>,
+    left: string,
+    ids: Record<string, string>,
+    step: () => Promise<unknown>,
+  ) {
+    try {
+      await step()
+    } catch (err) {
+      if (!isMongoUnavailable(err, () => mongo.db.client)) throw err
+      logger.warn(
+        { requestId: c.get('requestId'), ...ids, err: (err as Error).message },
+        `mongo unavailable: ${left}`,
+      )
+    }
+  }
+
   const app = new Hono<AppEnv>()
   // Mounted at the API root, so the middleware names its own paths. With '*' it would
   // also run for every other /api path, and an unknown path would answer 401, not 404.
@@ -232,9 +258,11 @@ export function gardenRoutes({ db, mongo }: Deps) {
       // The journals carry a copy of the garden's name. Keep the copies current; this is
       // the price of reading a journal without a join (ADR-011).
       if (body.data.name !== undefined) {
-        await mongo.journals.updateMany(
-          { gardenId: id, ownerId },
-          { $set: { 'garden.name': updated.name } },
+        await followUp(c, 'journals keep the old garden name', { gardenId: id }, () =>
+          mongo.journals.updateMany(
+            { gardenId: id, ownerId },
+            { $set: { 'garden.name': updated.name } },
+          ),
         )
       }
       return c.json({ garden: await loadGarden(id, ownerId) })
@@ -256,10 +284,11 @@ export function gardenRoutes({ db, mongo }: Deps) {
       .returning('id')
       .executeTakeFirst()
     if (!deleted) return fail(c, 404, 'Garden not found.')
-    // Postgres can't cascade into MongoDB. Clean up after the commit; if this fails the
-    // journals are orphans the owner can't reach (every read joins back to Postgres
-    // first), and the next garden delete or the sweep in ADR-011 removes them.
-    await mongo.journals.deleteMany({ gardenId: id, ownerId })
+    // Postgres can't cascade into MongoDB, so the journals go after the commit. If MongoDB
+    // is down they stay behind, and the owner's next journal list removes them.
+    await followUp(c, "the garden's journals were left behind", { gardenId: id }, () =>
+      mongo.journals.deleteMany({ gardenId: id, ownerId }),
+    )
     return c.body(null, 204)
   })
 
@@ -340,7 +369,9 @@ export function gardenRoutes({ db, mongo }: Deps) {
       .executeTakeFirst()
     if (!updated) return fail(c, 404, 'Planting not found.')
     if (label !== undefined) {
-      await mongo.journals.updateOne({ _id: id, ownerId }, { $set: { label } })
+      await followUp(c, 'the journal keeps the old label', { plantingId: id }, () =>
+        mongo.journals.updateOne({ _id: id, ownerId }, { $set: { label } }),
+      )
     }
     const row = await plantingQuery(db).where('p.id', '=', id).executeTakeFirstOrThrow()
     return c.json({ planting: toPlanting(row) })
@@ -359,7 +390,9 @@ export function gardenRoutes({ db, mongo }: Deps) {
       .returning('id')
       .executeTakeFirst()
     if (!deleted) return fail(c, 404, 'Planting not found.')
-    await mongo.journals.deleteOne({ _id: id, ownerId })
+    await followUp(c, "the planting's journal was left behind", { plantingId: id }, () =>
+      mongo.journals.deleteOne({ _id: id, ownerId }),
+    )
     return c.body(null, 204)
   })
 

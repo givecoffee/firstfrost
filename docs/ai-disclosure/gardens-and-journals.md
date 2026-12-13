@@ -15,7 +15,7 @@ Claude proposed these and I reviewed and kept them ([ADR-011](../adr/0011-polygl
 - `packages/core/src/gardens.ts`: the shared zod schemas
 - The Gardens and garden pages in `apps/web`
 - `compose.yaml` and `compose.dev.yaml` (the `mongo` service), `scripts/init-secrets.sh`, `.env.example`
-- `apps/api/test/gardens.test.ts` (33 tests) and `scripts/data-qa.sh` (36 checks, also run in CI)
+- `apps/api/test/gardens.test.ts` (33 tests) and `scripts/data-qa.sh` (36 checks, also run in CI; 45 after PR #75)
 - ADR-011, the README sections, [docs/qa/gardens-and-journals.md](../qa/gardens-and-journals.md) and this file
 
 ## Flaws, hallucinations and fixes I found
@@ -41,13 +41,20 @@ No problems from runs on my own hardware are on record for this feature. Claude'
 
 Claude went through the checklist above after the build, by reading the code and config and the QA scripts that CI runs. Claude's workspace couldn't run Docker, so an item marked _in CI_ was shown by [CI's full-stack QA on main](https://github.com/givecoffee/firstfrost/actions/runs/48905376640); everything else was read, not run. These are Claude's findings, not mine, until I confirm them. **Open** marks something that isn't fixed yet.
 
-- **Normalization:** the Postgres tables are in 3NF: crop facts live in `crops`, not on plantings, and each column depends only on its own row. The deliberate copies are in MongoDB: each journal keeps the garden name, crop name and label so a list needs no join (ADR-011). **Open, minor:** a rename updates those copies after the Postgres commit, so if MongoDB is down at that moment, a journal keeps the old name until the next rename.
+- **Normalization:** the Postgres tables are in 3NF: crop facts live in `crops`, not on plantings, and each column depends only on its own row. The deliberate copies are in MongoDB: each journal keeps the garden name, crop name and label so a list needs no join (ADR-011). A rename updates those copies after the Postgres commit, so if MongoDB is down at that moment, a journal kept the old name until the next rename; since PR #75 the owner's next journal list copies the current names back in.
 - **Foreign keys:** every relationship has one. Account to gardens to plantings cascade, a crop in use is `RESTRICT`, and frost checks go with their garden. _In CI:_ `data-qa.sh` 1k, the database refuses an orphan planting.
 - **Indexes:** every foreign key is indexed (`sessions.user_id`, `gardens (owner_id, lower(name))`, `plantings (garden_id, planted_on)`, `plantings (crop_id)`, `frost_checks (garden_id, created_at)`), and each serves a list query or a cascade.
 - **Injection:** every query is built with Kysely parameters; the only raw SQL is `select 1` in the health check. Ids are checked as UUIDs before any query, and MongoDB filters use only validated values. _In CI:_ `data-qa.sh` 1j, 2c and 3e.
 - **NoSQL modelling:** embedding fits, since entries are only read with their planting, and a journal stops at 500 entries in the same atomic update that adds one.
 - **IDs:** a UUIDv7 carries its creation time, so an id shows roughly when a row was made; every read also checks the owner, so that doesn't expose anything. A journal's `_id` is its planting's id on purpose, one journal per planting. No problem found.
-- **Open, wrong claim in a code comment:** the garden delete's comment says journals left behind are removed by "the next garden delete or the sweep in ADR-011". Neither happens: ADR-011 only says a cleanup job could find them, no such job exists, and a deleted garden can't be deleted again. A journal left behind when MongoDB is down stays until someone removes it by hand ([gardens/routes.ts](../../apps/api/src/gardens/routes.ts)).
+- **Fixed, wrong claim in a code comment:** the garden delete's comment said journals left behind are removed by "the next garden delete or the sweep in ADR-011". Neither happened: ADR-011 only said a cleanup job could find them, no such job existed, and a deleted garden can't be deleted again.
+
+Claude checked the Week 05 run before my run on Dec 13, this time with Docker, the dev databases and the API running, and found more in the same area. These are Claude's findings until I confirm them on my PC; all are fixed in [PR #75](https://github.com/givecoffee/firstfrost/pull/75), and `data-qa.sh` checks 5a to 5i show each one.
+
+- **Fixed, wrong claim in ADR-011:** it said a journal left behind is "unreachable through the API". It isn't: `GET /api/journals` lists by owner from MongoDB alone, so the deleted garden's journal still showed in the list. Since PR #75 the list checks its journals against Postgres and removes the ones whose planting is gone.
+- **Fixed, a change that happened reported as an error:** with MongoDB stopped, renaming or deleting a garden committed in Postgres, then the journal update threw, and the API answered 500 "Something went wrong." after 5 seconds. The garden was renamed or gone, but the person was told it failed. The same was true for a planting's label and delete. Now the journal side is a logged follow-up step, and the request answers 200 or 204.
+- **Fixed, journals down answered 500:** journal requests with MongoDB stopped answered 500 "Something went wrong.", where a queue or forecast outage answers 503 in plain words. Now 503, "Journals are unavailable right now. Try again in a few minutes."
+- **Fixed, journals stayed down after MongoDB came back:** if the API's first MongoDB request ran while MongoDB was down, the driver closed the client for good, and every journal request kept failing (and healthz kept saying `mongo: unavailable`) after MongoDB was healthy again, until the API restarted. The API now reopens the client on the next failed request or health check.
 
 ## Claude's mistakes and fixes
 

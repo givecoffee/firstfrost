@@ -424,8 +424,9 @@ Steps are in [docs/qa/gardens-and-journals.md](docs/qa/gardens-and-journals.md).
 | Validator rejects a bad document (code 121); `ff_app` can't drop it       | ✅                            |               |
 | Journal list uses the `owner_recent` index                                | ✅                            |               |
 | Garden rename reaches the journals; deleting a planting drops its journal | ✅                            |               |
+| MongoDB down: gardens keep working, journals 503, repaired once it's back | ✅                            |               |
 | Another account gets 404 for every garden, planting and journal route     | ✅                            |               |
-| Whole script                                                              | ✅ 36/36 (plus 63 API tests)  |               |
+| Whole script                                                              | ✅ 45/45                      |               |
 | DevTools and the UI heuristics                                            | yours to check                |               |
 
 ## QA checklist: background frost checks

@@ -72,11 +72,11 @@ Mistakes in the write-ups, found when Claude checked the [rebuild spec](https://
 
 ## Claude's audit against my checklists
 
-After the build, Claude went through the checklist in each log's review section by reading the code and config and CI's QA results. It found 7 open items, none fixed yet, each listed in its log under "Claude's audit against my checklist" for me to confirm:
+After the build, Claude went through the checklist in each log's review section by reading the code and config and CI's QA results. It found 7 open items, each listed in its log under "Claude's audit against my checklist" for me to confirm. Three are fixed in [PR #75](https://github.com/givecoffee/firstfrost/pull/75), where Claude's Dec 13 check with the databases running also found that a MongoDB outage turned finished garden changes into errors ([gardens](ai-disclosure/gardens-and-journals.md)):
 
-- **Load balancer:** a 503 the API sends on purpose, such as when the forecast source is down, benches a healthy replica, so a forecast outage can take every replica out of rotation ([network](ai-disclosure/network-and-load-balancer.md)).
-- **Journals left behind:** a code comment says a sweep removes journals whose garden was deleted while MongoDB was down, but no sweep exists ([gardens](ai-disclosure/gardens-and-journals.md)).
-- **Smaller items:** a journal can keep an old garden name after a rename during a MongoDB outage; the edge image still has a shell and `apk`; the egress proxy has no health check; the `migrate` service logs plain text; and no test restarts RabbitMQ with jobs waiting.
+- **Fixed, load balancer:** a 503 the API sends on purpose, such as when the forecast source or MongoDB is down, benched a healthy replica, so one outage could take every replica out of rotation ([network](ai-disclosure/network-and-load-balancer.md)).
+- **Fixed, journals left behind:** a code comment said a sweep removes journals whose garden was deleted while MongoDB was down, but no sweep existed; the journal list now removes them, and repairs a garden name a rename missed ([gardens](ai-disclosure/gardens-and-journals.md)).
+- **Still open, smaller items:** the edge image still has a shell and `apk`; the egress proxy has no health check; the `migrate` service logs plain text; and no test restarts RabbitMQ with jobs waiting.
 
 My own review sections note that no problems from runs on my own hardware are on record for these features yet.
 

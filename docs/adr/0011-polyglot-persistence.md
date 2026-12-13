@@ -87,7 +87,8 @@ erDiagram
 ### Across the two stores
 
 - **Postgres is the source of truth.** A journal can be started only for a planting that exists in Postgres and belongs to the caller, read with one join.
-- **No distributed transaction.** Deleting a garden or planting commits in Postgres first, then removes the journals with `deleteMany({ gardenId })` or `deleteOne({ _id })`. If Mongo is down at that moment, a journal can outlive its planting. It's unreachable through the API (every journal read is by a planting id the caller owns, and that planting is gone), and a cleanup job can find orphans by comparing ids. That's a better failure than the reverse (a planting whose journal vanished).
+- **No distributed transaction.** Renaming or deleting a garden or planting commits in Postgres first, then updates or removes the journals. If Mongo is down at that moment, the change still succeeds (it happened, so the API says so) and the journal side is logged as left undone. The owner's next journal list repairs it: it checks the listed journals against Postgres by primary key, removes any whose planting is gone and copies current names back in. That's a better failure than the reverse (a planting whose journal vanished).
+- **Mongo down.** Journal requests answer 503 with "Journals are unavailable right now", like a queue or forecast outage. The load balancer doesn't bench a replica for a 503 (ADR-009), so gardens keep loading. If the API's first use of Mongo happened during the outage, the driver closes the client for good; the API reopens it on the next failed request or health check.
 - **Health.** `/api/healthz` reports `checks: { postgres, mongo }`. Only Postgres decides the status code: with Mongo down, gardens still work, so the load balancer shouldn't pull every replica.
 
 ## Alternatives considered
@@ -102,4 +103,4 @@ erDiagram
 - One more service to run: `mongo` (MongoDB 8.3, pinned by digest) on the `data` network, no published port in production, a read-only root filesystem, 1 CPU and 512 MB with the WiredTiger cache capped at 256 MB (by default it sizes itself from the host's RAM, not the container's limit).
 - Three more secret files (`mongo_root_password`, `mongo_migrator_password`, `mongo_app_password`) from `scripts/init-secrets.sh`.
 - The API image carries one more external package (`mongodb`), so the bundle stays small.
-- Cross-store cleanup is best effort, as described above.
+- Cross-store consistency is eventual, as described above: a journal can show an old name or outlive its planting until its owner next lists their journals.
