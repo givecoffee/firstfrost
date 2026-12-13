@@ -8,6 +8,11 @@
 #   BASE=http://127.0.0.1:8080 COMPOSE="docker compose -f compose.yaml -f compose.dev.yaml" \
 #     sh scripts/data-qa.sh                                (pnpm dev:api against the dev databases)
 set -u
+# Without jq every id below comes back empty and the run fails in a long cascade of 404s,
+# so stop before the first request and say which tool is missing.
+for tool in curl jq; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "data-qa.sh needs $tool on PATH. Install it, then run this again." >&2; exit 2; }
+done
 COMPOSE=${COMPOSE:-docker compose}
 BASE=${BASE:-http://127.0.0.1:8081}
 failed=0
