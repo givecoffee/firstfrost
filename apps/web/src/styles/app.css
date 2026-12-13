@@ -40,6 +40,7 @@ a {
 
 .site-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
@@ -55,6 +56,7 @@ a {
 
 nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
 }
@@ -241,6 +243,11 @@ h3 {
   display: grid;
   gap: var(--space-6);
 }
+/* A grid item is at least as wide as its content by default, so one wide table
+   would push every card past the edge of a phone screen. */
+.stack > * {
+  min-width: 0;
+}
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -288,7 +295,9 @@ button.small {
 .wrap {
   overflow-wrap: anywhere;
 }
-.actions-cell {
+/* The buttons sit in a flex box inside the cell: a flex cell stops being a table
+   cell, and its row's border no longer lines up with the others. */
+.row-actions {
   display: flex;
   gap: var(--space-2);
   justify-content: end;
@@ -395,8 +404,60 @@ details[open] summary {
   .entries .entry-kind {
     grid-column: 1 / -1;
   }
-  .actions-cell {
-    flex-direction: column;
+
+  /* Plantings as stacked cards: crop and status on top, details below, actions last,
+     so every row's Journal and Delete stay on screen without sideways scrolling. */
+  table.plantings,
+  .plantings tbody {
+    display: block;
+    overflow: visible;
+  }
+  .plantings caption {
+    display: block;
+  }
+  .plantings thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .plantings tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--space-1) var(--space-3);
+    align-items: center;
+    padding: var(--space-4) var(--space-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .plantings td {
+    padding: 0;
+    border: 0;
+  }
+  .plantings tr[aria-current='true'] {
+    background: var(--surface-raised);
+  }
+  .plantings tr[aria-current='true'] td {
+    background: none;
+  }
+  .plantings .cell-status {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+  .plantings .cell-meta {
+    grid-column: 1;
+    color: var(--muted);
+    font-size: var(--step--1);
+  }
+  .plantings .cell-meta::before {
+    content: attr(data-label) ': ';
+  }
+  .plantings .actions-cell {
+    grid-column: 1 / -1;
+    padding-top: var(--space-2);
+  }
+  .plantings .row-actions {
+    justify-content: start;
   }
 }
 
