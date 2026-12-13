@@ -86,29 +86,43 @@ function Plantings({
           {error}
         </p>
       )}
-      <table>
+      {/* Explicit roles: on phones the rows are restyled as stacked cards, and some
+          browsers drop table semantics once a table's display changes. */}
+      <table className="plantings" role="table">
         <caption>Plantings, oldest first</caption>
-        <thead>
-          <tr>
-            <th scope="col">Crop</th>
-            <th scope="col">Label</th>
-            <th scope="col">Planted</th>
-            <th scope="col">Status</th>
-            <th scope="col">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">
+              Crop
+            </th>
+            <th scope="col" role="columnheader">
+              Label
+            </th>
+            <th scope="col" role="columnheader">
+              Planted
+            </th>
+            <th scope="col" role="columnheader">
+              Status
+            </th>
+            <th scope="col" role="columnheader">
               <span className="visually-hidden">Actions</span>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {garden.plantings.map((p) => (
-            <tr key={p.id} aria-current={p.id === selected ? 'true' : undefined}>
-              <td>
+            <tr key={p.id} role="row" aria-current={p.id === selected ? 'true' : undefined}>
+              <td role="cell" className="cell-crop">
                 {p.crop.name}
                 <span className="muted small"> · {p.crop.frostTolerance}</span>
               </td>
-              <td className="wrap">{p.label || <span className="muted">none</span>}</td>
-              <td>{p.plantedOn}</td>
-              <td>
+              <td role="cell" className="wrap cell-meta" data-label="Label">
+                {p.label || <span className="muted">none</span>}
+              </td>
+              <td role="cell" className="cell-meta" data-label="Planted">
+                {p.plantedOn}
+              </td>
+              <td role="cell" className="cell-status">
                 <label className="visually-hidden" htmlFor={`status-${p.id}`}>
                   Status of {p.crop.name} {p.label}
                 </label>
@@ -124,24 +138,26 @@ function Plantings({
                   ))}
                 </select>
               </td>
-              <td className="actions-cell">
-                <button type="button" className="ghost small" onClick={() => onSelect(p.id)}>
-                  Journal
-                </button>
-                <button
-                  type="button"
-                  className="ghost small"
-                  onClick={() => {
-                    if (
-                      confirm(
-                        `Delete ${p.crop.name}${p.label ? ` (${p.label})` : ''} and its journal?`,
+              <td role="cell" className="actions-cell">
+                <div className="row-actions">
+                  <button type="button" className="ghost small" onClick={() => onSelect(p.id)}>
+                    Journal
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost small"
+                    onClick={() => {
+                      if (
+                        confirm(
+                          `Delete ${p.crop.name}${p.label ? ` (${p.label})` : ''} and its journal?`,
+                        )
                       )
-                    )
-                      run(api.deletePlanting(p.id))
-                  }}
-                >
-                  Delete
-                </button>
+                        run(api.deletePlanting(p.id))
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
               </td>
             </tr>
           ))}
@@ -454,11 +470,17 @@ function JournalPanel({ planting }: { planting: Planting }) {
   const [state, reload] = useApi(load)
   const [error, setError] = useState('')
   const title = `${planting.crop.name}${planting.label ? `, ${planting.label}` : ''}`
+  // The panel opens below the forecast and planting forms, out of sight on a phone.
+  // Moving focus to its heading scrolls it into view and tells screen readers it opened.
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
 
   return (
     <section className="card" aria-labelledby="journal-title">
       <p className="eyebrow">Journal</p>
-      <h2 id="journal-title">{title}</h2>
+      <h2 id="journal-title" ref={heading} tabIndex={-1}>
+        {title}
+      </h2>
       {state.kind === 'loading' && <p className="muted">Loading…</p>}
       {state.kind === 'error' && <p className="form-error">{state.message}</p>}
       {state.kind === 'missing' && (
