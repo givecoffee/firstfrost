@@ -246,7 +246,7 @@ flowchart LR
   A1 & A2 -->|JSON lines on stdout| L[docker compose logs]
 ```
 
-- **Structured logs.** One line per request with `requestId`, `instance`, `method`, `route`, `status_code` and `ms`, at `error` level for a 5xx. An unhandled error gets its own line with the error's type and stack. The worker logs in the same format. Passwords, cookies and tokens are redacted.
+- **Structured logs.** One line per request with `requestId`, `instance`, `method`, `route`, `status_code` and `ms`, at `error` level for a 5xx. An unhandled error gets its own line with the error's type and stack. A passing health check logs at `debug`, so the container's check every 15 seconds stays out of the default log. The worker logs in the same format. Passwords, cookies and tokens are redacted.
 - **RED metrics.** `http_requests_total` and the `http_request_duration_seconds` histogram, labelled by method, route template and status code, plus in-flight requests, forecast cache results and the Node runtime metrics. The `route` label is the template (`/api/gardens/:id`), never the real path, so a new garden never adds a new series.
 - **Private by design.** Metrics are served on port 9464, which isn't routed through the load balancer, so `/api/metrics` is a 404 from outside. Prometheus reaches the replicas on the `metrics` network; Grafana reaches only Prometheus.
 - **Alerts on symptoms.** Over 5% errors for a minute, a p95 over 500 ms for two minutes, or no replica answering for a minute. The error and latency alerts need some traffic first, so two failed requests at 3 a.m. don't page anyone. While the API is down, Alertmanager holds back the other two. `promtool` tests every rule in CI, including the cases that must stay quiet.
@@ -255,7 +255,7 @@ flowchart LR
 ```sh
 docker compose --profile observability up -d --wait   # the app plus Prometheus, Alertmanager and Grafana
 sh scripts/metrics.sh 1                                 # replica 1's metrics, from inside the container
-docker compose logs api --no-log-prefix | jq 'select(.status_code >= 500)'
+docker compose logs api --no-log-prefix | jq -R 'fromjson? | select(.status_code >= 500)'
 DIAG_ROUTES=true …                                      # fault routes for the demo: /api/diag/{fast,slow,error}
 sh scripts/obs-qa.sh                                    # the observability checks against a running stack
 ```

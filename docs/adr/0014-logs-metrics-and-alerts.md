@@ -54,7 +54,7 @@ flowchart LR
 - **Bounded labels.** `route` is the template Hono matched (`/api/gardens/:id`), never the raw path with an id in it; a path nothing matched is `unmatched`, and a method outside the usual seven is `OTHER`. No user id, email, garden id or request id is ever a label. The largest possible label set is about 25 routes × 8 methods × the status codes the API sends, a few hundred series per replica.
 - **A histogram, not an average.** Buckets from 5 ms to 10 s, with steps at 250 ms, 500 ms and 1 s, where the latency target sits. An average hides the slow 5% that people notice; a histogram lets Prometheus compute any percentile across all replicas. A summary would compute percentiles inside each replica, and those can't be added up.
 - **Counted outermost.** The metrics middleware runs before everything else, so a request refused by the session middleware or a rate limit is still counted.
-- **Health checks are left out of the alerts**, not out of the metrics: Docker and Caddy call `/api/healthz` every few seconds, and that isn't user traffic.
+- **Health checks are left out of the alerts**, not out of the metrics: Docker and Caddy call `/api/healthz` every few seconds, and that isn't user traffic. For the same reason a passing health check logs at `debug`, below the default level; a failing one logs at `error` like any 5xx.
 
 ### Prometheus: finds every replica by itself
 

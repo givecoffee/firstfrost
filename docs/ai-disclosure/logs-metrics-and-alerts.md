@@ -16,8 +16,42 @@ Claude proposed these and I reviewed and kept them ([ADR-014](../adr/0014-logs-m
 - `infra/prometheus/` (scrape config, alert rules, `alerts.test.yml`), `infra/alertmanager/alertmanager.yml`, `infra/grafana/` (data source, dashboard provider, the dashboard JSON)
 - The `observability` profile in `compose.yaml`, the `metrics` and `ops` networks, the Grafana secret in `scripts/init-secrets.sh`
 - `scripts/obs-qa.sh`, `scripts/metrics.sh`, and the CI `alert-rules` job and observability step
-- `apps/api/test/observability.test.ts` (15 tests)
+- `apps/api/test/observability.test.ts` (16 tests)
 - ADR-014, [the runbook](../runbooks/api-alerts.md), the README section, [docs/qa/logs-metrics-and-alerts.md](../qa/logs-metrics-and-alerts.md) and this file
+
+## Prompts
+
+**Build**
+
+```text
+Act as a senior site reliability engineer specializing in observability for containerized web services. FirstFrost is a pnpm monorepo with a Hono API on Node.js, PostgreSQL, MongoDB, RabbitMQ and Valkey, run with Docker Compose behind a Caddy load balancer with two stateless API replicas. Add production-grade logs, metrics and alerts.
+
+Requirements:
+
+Logs:
+- Structured JSON from every service through one shared logger: ISO 8601 UTC time, the level as a word, the service name, and redaction of secrets and personal data.
+- One line per request with method, route template, status code, duration and a correlation id, accepted from a valid X-Request-Id header or generated, returned in the response and carried on every line for that request.
+- 5xx responses at error level, with the error's type and a stack that maps to the source even though the API ships as a minified bundle. Visitors get a generic error body only.
+- Routine traffic such as container health checks must not crowd out real requests.
+
+Metrics:
+- Prometheus text format on a separate port that the load balancer never exposes.
+- RED metrics: a request counter and a latency histogram labelled by method, route template and status code, with fixed buckets around the 500 ms target. Labels stay bounded: no ids, raw paths, user data or arbitrary methods.
+- Prometheus discovers replicas through DNS, so replicas added by scaling are scraped automatically.
+
+Alerts:
+- Symptom-based rules only: error ratio, p95 latency and no healthy replica. Nothing on CPU or memory.
+- Each rule has a for window, ratio rules have a minimum traffic floor, and each carries a severity, a summary and a runbook link. An outage pages once, not three times. Every rule is unit-tested with promtool.
+- Alertmanager and a provisioned Grafana dashboard, with every UI on loopback only and Grafana behind a login whose password comes from a Docker secret.
+
+Deliverables: the instrumentation, configuration and dashboard; fault routes for fast, slow and failing requests that are off by default; unit and integration tests; a QA script that proves each alert fires and clears against real traffic; an ADR; a runbook per alert; and steps to run and verify it on Windows with Git Bash and Docker Desktop.
+```
+
+**Review**
+
+```text
+Act as a senior site reliability engineer reviewing an observability change before release. Against a running stack, verify each item and report it as pass or fail with command output or a screenshot as evidence: every log line is JSON with the agreed fields; a forced 500 logs its type and a source-mapped stack under the caller's request id, while the visitor sees only a generic message; the metrics have HELP and TYPE lines and label routes by template, never by id; the metrics port is unreachable through the load balancer; Prometheus scrapes every replica; a sustained error ratio above the threshold takes its alert from inactive to pending to firing, reaches Alertmanager, and clears once traffic is healthy again; and stopping every replica fires the down alert once. Look for shortcuts that only appear to work: minified names in error types, unbounded label values, averages in place of histograms, alerts with no for window or traffic floor, a dashboard that turns red on a handful of requests, health checks crowding real traffic out of the logs, one replica's metrics taken as the whole service, and configuration that silently overrides the intended setup.
+```
 
 ## Flaws, hallucinations and fixes I found
 
@@ -38,7 +72,24 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
-No problems from runs on my own hardware are on record for this feature. Claude's audit against this checklist is in the next section, kept apart from my own findings until I confirm them.
+I ran this part on my Windows PC: Git Bash, Docker Desktop, the full stack with the observability profile and two API replicas behind the load balancer on port 8081. I found four problems. Two are fixed in this change, one is a fix to the walkthrough, and one is explained but not changed.
+
+1. **Health checks filled the live log (fixed).** With no traffic, my log window showed a `/api/healthz` request line from each replica every 15 seconds. That's the image's own health check, logged at info as if it were a visitor. My test requests scrolled away between them, and on a quiet server they would be most of the API's log. The alert rules and the dashboard already leave health checks out; only the log counted them as traffic. A passing health check now logs at debug, and a failing one still logs at error with every other 5xx. A unit test covers both.
+2. **The walkthrough's setup was out of date (fixed).** The QA walkthrough started the stack with `FF_TAG=1.3.0` and `FORECAST_SOURCE=simulated`. The tag isn't this commit, and the forecast override is the same trap I found last week: it quietly moves the app off the real forecast source. It also printed the Grafana password with `cat`. Setup now tags the images with the commit, leaves the forecast source to `.env`, and copies the password without showing it. The log command now uses `jq --unbuffered`, which Git Bash needs to show lines as they happen, and skips anything that isn't JSON.
+3. **One replica's histogram looked empty (walkthrough fix).** After three requests to `/api/diag/slow`, replica 1's metrics had no `/api/diag/slow` series at all. The load balancer had sent all three to replica 2. Each replica counts only the requests it answered and Prometheus adds them up, so reading one replica can look like a missing metric. The walkthrough now checks both replicas.
+4. **The p95 tile turned red on an idle app (explained, not changed).** After those three slow requests and nothing else, Grafana's 95th percentile tile read 889.5 ms in red, over the 500 ms target, while `ApiSlowResponses` stayed inactive. That's the traffic floor working: the alert needs more than 0.2 requests a second, and the tile has no floor. Under the steady traffic of the live alert test, the same tile read 4.8 ms. Someone new to the dashboard could take the red tile for an outage, so it's worth knowing before an on-call shift.
+
+What I checked and confirmed on the same run:
+
+- **Structured logs:** one JSON line per request with `time` in ISO UTC, `level` as a word, `service`, `requestId`, `instance`, `method`, `route`, `path`, `status_code`, `ms` and `msg: "request"`.
+- **Errors:** `/api/diag/error` gave the visitor `{"error":"Something went wrong."}` and nothing more. Its request line was at error level with `status_code: 500`, and the error's own line, with the same request id, had `err.type: "InjectedFailure"` and a stack pointing at `src/diag/routes.ts:46`, so names survive the minified bundle and source maps work.
+- **Request ids:** a request sent with `X-Request-Id: demo-123` got the same id back in the response and on both of its log lines.
+- **Slow route:** asked for 800 ms, it answered in 0.805 to 0.807 seconds.
+- **Metrics:** `# HELP` and `# TYPE` lines for the request counter, the duration histogram and the in-flight gauge, with counts by method, route template and status code (`/api/diag/error` with `500`).
+- **Metrics port:** `/api/metrics` through the load balancer answered 404.
+- **Grafana:** every panel rendered without an error, and "Replicas answering" read 2.
+- **Live alert:** a loop with about 37% failures at about 1.4 requests a second took `ApiHighErrorRate` to pending and then firing about a minute and a half after the loop started. Alertmanager showed it with `severity="page"` on the UI-only receiver. It went back to inactive within about a minute of the errors stopping.
+- **Full QA:** `sh scripts/obs-qa.sh` passed every check, including `ApiSlowResponses`, `ApiDown` firing and clearing with every replica stopped, Grafana refusing requests without a login, and the network checks.
 
 ## Claude's audit against my checklist
 
@@ -65,7 +116,7 @@ The forecast spike's 688 failed requests were only found because of the request 
 
 ## How it was tested
 
-- `apps/api/test/observability.test.ts`: 15 tests on the log fields and levels, the error line and its stack, request ids kept or replaced, the metrics text, counts by route, histogram buckets, bounded labels and the fault routes. The full API suite (109 tests) runs against real Postgres, MongoDB, RabbitMQ and Valkey.
+- `apps/api/test/observability.test.ts`: 16 tests on the log fields and levels, the health check's quieter level, the error line and its stack, request ids kept or replaced, the metrics text, counts by route, histogram buckets, bounded labels and the fault routes. The full API suite (109 tests) runs against real Postgres, MongoDB, RabbitMQ and Valkey.
 - `promtool test rules infra/prometheus/alerts.test.yml`: seven cases across the three rules, including the ones that must stay quiet. `promtool check config` and `amtool check-config` pass.
 - Prometheus, Alertmanager and Grafana started in Claude's workspace from `compose.yaml`: healthy on read-only roots, dashboard and data source provisioned.
 - The alerts against real traffic, in Claude's workspace: the API running natively with a separate Prometheus scraping it, 30% errors and 800 ms requests. Error alert pending within 10 s, firing at about 70 s; latency alert firing at about 130 s; both cleared after clean traffic.

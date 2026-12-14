@@ -42,12 +42,13 @@ export function createApp(deps: Deps) {
     const started = performance.now()
     await next()
     const status = c.res.status
-    logger[status >= 500 ? 'error' : 'info'](
+    const route = routeLabel(c)
+    logger[requestLogLevel(route, status)](
       {
         requestId: c.get('requestId'),
         instance: deps.config.instanceId,
         method: c.req.method,
-        route: routeLabel(c),
+        route,
         path: c.req.path,
         // Named like the metrics label, so one name finds a status in logs and in Prometheus.
         status_code: status,
@@ -184,6 +185,16 @@ export function createApp(deps: Deps) {
   })
 
   return app
+}
+
+/**
+ * The level of a request's log line. Every replica's container health check calls
+ * /api/healthz every 15 seconds, so at info a quiet API's log is mostly health checks.
+ * A passing one is routine and logs at debug; a failing one is a 5xx like any other.
+ */
+export function requestLogLevel(route: string, status: number): 'debug' | 'info' | 'error' {
+  if (status >= 500) return 'error'
+  return route === '/api/healthz' ? 'debug' : 'info'
 }
 
 /**
