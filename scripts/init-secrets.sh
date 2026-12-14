@@ -63,9 +63,29 @@ rabbit_hash() {
   salt=$(mktemp secrets/.salt.XXXXXX)
   openssl rand 4 > "$salt"
   { cat "$salt"; tr -d '\r\n' < "secrets/$1"; } | openssl dgst -sha256 -binary > "$salt.h"
-  cat "$salt" "$salt.h" | openssl base64 -A
+  cat "$salt" "$salt.h" | openssl base64 -A | tr -d '\r\n'
   rm -f "$salt" "$salt.h"
 }
+# Whether a user's hash in rabbitmq_users.json still matches its password file. The file is
+# made once, so a password file replaced later would leave a hash nothing can log in with,
+# and the broker only answers "not authorized". Reuses the stored salt to recompute.
+rabbit_hash_ok() {
+  stored=$(sed -n "s/.*\"name\": \"$1\", \"password_hash\": \"\([^\"]*\)\".*/\1/p" secrets/rabbitmq_users.json)
+  [ -n "$stored" ] || return 1
+  check=$(mktemp secrets/.check.XXXXXX)
+  printf '%s' "$stored" | openssl base64 -d -A > "$check" 2> /dev/null || { rm -f "$check"; return 1; }
+  head -c 4 "$check" > "$check.salt"
+  { cat "$check.salt"; tr -d '\r\n' < "secrets/$2"; } | openssl dgst -sha256 -binary > "$check.h"
+  fresh=$(cat "$check.salt" "$check.h" | openssl base64 -A | tr -d '\r\n')
+  rm -f "$check" "$check.salt" "$check.h"
+  [ "$fresh" = "$stored" ]
+}
+if [ -s secrets/rabbitmq_users.json ] && ! { rabbit_hash_ok ff_admin rabbitmq_admin_password &&
+  rabbit_hash_ok ff_api rabbitmq_api_password && rabbit_hash_ok ff_worker rabbitmq_worker_password; }; then
+  rm -f secrets/rabbitmq_users.json
+  echo "secrets/rabbitmq_users.json didn't match the RabbitMQ passwords; rebuilding it."
+  echo "Then: docker compose up -d --force-recreate rabbitmq   (restart alone keeps the old file)"
+fi
 if [ ! -s secrets/rabbitmq_users.json ]; then
   # ff_api may only publish to frost.jobs; ff_worker may only consume frost.checks and send a
   # failed job to frost.retry; neither can log in to the management UI or declare anything.
@@ -96,6 +116,13 @@ chmod 644 secrets/rabbitmq_users.json
 # file holds SHA-256 hashes of the passwords, never the passwords. Made once; delete it to
 # rebuild it after changing a password above, then restart valkey.
 valkey_hash() { tr -d '\r\n' < "secrets/$1" | openssl dgst -sha256 -r | cut -d' ' -f1; }
+# The same check as for RabbitMQ: each user's hash must still match its password file.
+if [ -s secrets/valkey_users.acl ] && ! { grep -q "^user ff_app on #$(valkey_hash valkey_app_password) " secrets/valkey_users.acl &&
+  grep -q "^user ff_admin on #$(valkey_hash valkey_admin_password) " secrets/valkey_users.acl; }; then
+  rm -f secrets/valkey_users.acl
+  echo "secrets/valkey_users.acl didn't match the Valkey passwords; rebuilding it."
+  echo "Then: docker compose up -d --force-recreate valkey   (restart alone keeps the old file)"
+fi
 if [ ! -s secrets/valkey_users.acl ]; then
   # default: off, so nothing gets in without a name and a password.
   # ff_app (the API): GET and SET on forecast:* keys, PING for the health check, and naming
