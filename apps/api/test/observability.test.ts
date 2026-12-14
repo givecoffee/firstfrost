@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import { Writable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { createApp, createMetricsApp } from '../src/app.ts'
+import { createApp, createMetricsApp, requestLogLevel } from '../src/app.ts'
 import type { Config } from '../src/config.ts'
 import type { DB } from '../src/db/index.ts'
 import { createMetrics, LATENCY_BUCKETS, type Metrics } from '../src/http/metrics.ts'
@@ -111,6 +111,13 @@ describe('1. structured request logs', () => {
     const err = error?.err as { type: string; message: string; stack: string }
     expect(err.type).toBe('InjectedFailure')
     expect(err.stack).toContain('diag/routes.ts')
+  })
+
+  it('logs a passing health check at debug, so the container checks stay out of the info log', () => {
+    expect(requestLogLevel('/api/healthz', 200)).toBe('debug')
+    expect(requestLogLevel('/api/healthz', 503)).toBe('error')
+    expect(requestLogLevel('/api/diag/fast', 200)).toBe('info')
+    expect(requestLogLevel('/api/diag/fast', 404)).toBe('info')
   })
 
   it("keeps a caller's request id, so one id can follow a request across services", async () => {
