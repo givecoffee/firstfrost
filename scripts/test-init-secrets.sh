@@ -5,6 +5,8 @@
 #   2. a secret file left with a CR by an older version is repaired, and the RabbitMQ and
 #      Valkey user files hashed from it are rebuilt
 #   3. those hashes are of the password without the CR, the one the API sends
+#   4. a second run changes nothing
+#   5. a password file replaced after the user files were made gets those files rebuilt
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
@@ -14,10 +16,13 @@ mkdir -p "$tmp/app/scripts" "$tmp/bin"
 cp "$repo/scripts/init-secrets.sh" "$tmp/app/scripts/"
 cp "$repo/.env.example" "$tmp/app/"
 real=$(command -v openssl)
-# A stand-in openssl: `rand -hex` answers in CRLF; everything else is the real one.
+# A stand-in openssl: `rand -hex` and base64 encoding answer in CRLF; everything else is the
+# real one.
 cat > "$tmp/bin/openssl" <<SH
 #!/bin/sh
-if [ "\$1" = rand ] && [ "\$2" = -hex ]; then "$real" "\$@" | sed 's/\$/\r/'; else exec "$real" "\$@"; fi
+if [ "\$1" = rand ] && [ "\$2" = -hex ]; then "$real" "\$@" | sed 's/\$/\r/'
+elif [ "\$1" = base64 ] && [ "\$2" != -d ]; then "$real" "\$@" | sed 's/\$/\r/'
+else exec "$real" "\$@"; fi
 SH
 chmod +x "$tmp/bin/openssl"
 export PATH="$tmp/bin:$PATH"
@@ -65,5 +70,24 @@ before=$(cat "$tmp/app/secrets/"* | "$real" dgst -sha256 -r)
 out=$(sh "$tmp/app/scripts/init-secrets.sh" 2>&1)
 check "a second run changes nothing" "$(cat "$tmp/app/secrets/"* | "$real" dgst -sha256 -r)" "$before"
 check "and repairs nothing" "$(echo "$out" | grep -c '^repaired')" 0
+
+# 5. A password replaced after the user files were made: the old hashes would only get
+# "not authorized", so both files are rebuilt from the passwords as they are now.
+"$real" rand -hex 24 > "$tmp/app/secrets/rabbitmq_admin_password"
+"$real" rand -hex 24 > "$tmp/app/secrets/valkey_admin_password"
+out=$(sh "$tmp/app/scripts/init-secrets.sh" 2>&1)
+check "it says the RabbitMQ users didn't match" "$(echo "$out" | grep -c "rabbitmq_users.json didn't match")" 1
+check "it says the Valkey users didn't match" "$(echo "$out" | grep -c "valkey_users.acl didn't match")" 1
+hash=$(sed -n 's/.*"name": "ff_admin", "password_hash": "\([^"]*\)".*/\1/p' "$tmp/app/secrets/rabbitmq_users.json")
+printf '%s' "$hash" | "$real" base64 -d -A > "$tmp/h"
+head -c 4 "$tmp/h" > "$tmp/salt"
+want=$({ cat "$tmp/salt"; tr -d '\r\n' < "$tmp/app/secrets/rabbitmq_admin_password"; } | "$real" dgst -sha256 -binary | od -An -tx1 | tr -d ' \n')
+got=$(tail -c 32 "$tmp/h" | od -An -tx1 | tr -d ' \n')
+check "the new RabbitMQ admin hash is of the new password" "$got" "$want"
+want=$(tr -d '\r\n' < "$tmp/app/secrets/valkey_admin_password" | "$real" dgst -sha256 -r | cut -d' ' -f1)
+check "the new Valkey admin hash is of the new password" \
+  "$(grep -c "^user ff_admin on #$want " "$tmp/app/secrets/valkey_users.acl")" 1
+out=$(sh "$tmp/app/scripts/init-secrets.sh" 2>&1)
+check "and the run after that rebuilds nothing" "$(echo "$out" | grep -c "didn't match")" 0
 
 exit $fail

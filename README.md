@@ -295,7 +295,8 @@ pnpm install
 
 # 1. Generate DB passwords into ./secrets and create .env (both gitignored).
 #    Safe to re-run. It also repairs secrets that an older version wrote with Windows
-#    line endings, and says when the database volume has to be made again.
+#    line endings, says when the database volume has to be made again, and rebuilds the
+#    RabbitMQ and Valkey users if a password file no longer matches them.
 sh scripts/init-secrets.sh
 
 # 2. Start Postgres, MongoDB, RabbitMQ and Valkey for local dev
@@ -344,7 +345,7 @@ docker compose up -d --scale api=3 --wait   # scale; the load balancer finds new
 sh scripts/container-qa.sh            # images: images, users, endpoints, scaling, self-healing, limits
 sh scripts/lb-qa.sh                   # load balancer: distribution, failover, isolation
 sh scripts/data-qa.sh                 # data: SQL and MongoDB CRUD, constraints, isolation
-sh scripts/mq-qa.sh                   # queue: 202 timing, burst, worker stopped and restarted, dead letters
+sh scripts/mq-qa.sh                   # queue: 202 timing, burst, worker stopped, broker restarted, dead letters
 sh scripts/cache-qa.sh                # cache: miss then hit, TTL, cache user, Valkey down, egress proxy
 sh scripts/scale-qa.sh                # scaling: k6 spike, scale out, window, scale back in (needs Node 26)
 
@@ -433,21 +434,23 @@ Steps are in [docs/qa/gardens-and-journals.md](docs/qa/gardens-and-journals.md).
 
 Steps are in [docs/qa/frost-check-queue.md](docs/qa/frost-check-queue.md). `sh scripts/mq-qa.sh` runs the queue checks against a live stack; CI runs it on every pull request. The worker test suite covers the failure paths with a real broker.
 
-| Check                                                                        | Automated runs                                    | Manual result |
-| ---------------------------------------------------------------------------- | ------------------------------------------------- | ------------- |
-| POST answers 202 with `Location` well before the work is done                | ✅ 68 ms against the dev stack; test limit 500 ms |               |
-| Message is persistent and versioned, with the request id                     | ✅ API test                                       |               |
-| Worker completes the job; the result lists the plants at risk                | ✅ worker test and end-to-end run                 |               |
-| Burst of 5 checks: queue depth rises, then drains in order                   | ✅ worker test; `mq-qa.sh` 2a–2b                  |               |
-| Worker stopped: jobs wait in the queue; restarted: they finish               | ✅ `mq-qa.sh` 3a–3d                               |               |
-| Worker killed mid-job: the message is delivered again, the job finishes once | ✅ worker test (attempts 2)                       |               |
-| Duplicate delivery does nothing the second time                              | ✅ worker test                                    |               |
-| Transient failure retried; after 3 tries the job fails and goes to the DLQ   | ✅ worker test                                    |               |
-| Unreadable message goes straight to the DLQ                                  | ✅ worker test                                    |               |
-| Broker down: 503 with `Retry-After`, healthz shows `rabbitmq: unavailable`   | ✅ API test                                       |               |
-| Another account gets 404; more than 20 checks a minute gets 429              | ✅ API test                                       |               |
-| Management UI: queue depth, consumers, message rates                         | yours to check                                    |               |
-| DevTools: 202 then the polling requests, clean console                       | yours to check                                    |               |
+| Check                                                                        | Automated runs                                       | Manual result (my PC)                                         |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------- |
+| POST answers 202 with `Location` well before the work is done                | ✅ `mq-qa.sh` 1a–1c, under 100 ms; test limit 500 ms | ✅ 17 ms with curl and in `mq-qa.sh` 1b, 37 ms in the browser |
+| Message is persistent and versioned, with the request id                     | ✅ API test                                          | test only                                                     |
+| Worker completes the job; the result lists the plants at risk                | ✅ worker test; `mq-qa.sh` 1d–1e                     | ✅ Basil at risk at -2 and -3 °C, Kale not listed             |
+| Burst: queue depth rises, then drains in order                               | ✅ worker test; `mq-qa.sh` 2a–2b                     | ✅ eight 202s in 12–85 ms; UI peaked at 6 ready, 1 unacked    |
+| Worker stopped: jobs wait in the queue; restarted: they finish               | ✅ `mq-qa.sh` 3a–3c, 3e                              | ✅ 2 ready, 0 consumers; both completed, attempts 1           |
+| Broker restarted with jobs waiting: nothing lost                             | ✅ `mq-qa.sh` 3d                                     | ✅ still 2 ready after the restart; both completed            |
+| Worker killed mid-job: the message is delivered again, the job finishes once | ✅ worker test (attempts 2)                          | ✅ completed, attempts 2                                      |
+| Duplicate delivery does nothing the second time                              | ✅ worker test                                       | test only                                                     |
+| Transient failure retried; after 3 tries the job fails and goes to the DLQ   | ✅ worker test; `mq-qa.sh` 4a, DLQ empty             | ✅ DLQ empty (`mq-qa.sh` 4a)                                  |
+| Unreadable message goes straight to the DLQ                                  | ✅ worker test                                       | test only                                                     |
+| Broker down: 503 with `Retry-After`, healthz shows `rabbitmq: unavailable`   | ✅ API test                                          | ✅ 503, `Retry-After: 30`, plain message; worker reconnected  |
+| Another account gets 404; more than 20 checks a minute gets 429              | ✅ API test                                          | test only                                                     |
+| Management UI: queue depth and consumers                                     | in the browser                                       | ✅ during the burst and the crash test                        |
+| DevTools: 202 then the polling requests                                      | in the browser                                       | ✅ 202, then a 200 each second (6–8 ms)                       |
+| Whole script                                                                 | ✅ 16/16 in CI                                       | ✅ all passed on my PC                                        |
 
 ## QA checklist: forecast cache and autoscaling
 

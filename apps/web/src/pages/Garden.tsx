@@ -168,7 +168,8 @@ function Plantings({
 }
 
 const POLL_MS = 1_000
-const POLL_LIMIT = 90 // about a minute and a half, then stop asking and say so
+const POLL_LIMIT = 90 // about a minute and a half, then say so and ask less often
+const SLOW_POLL_MS = 10_000
 const finished = (c: FrostCheck) => c.status === 'completed' || c.status === 'failed'
 
 /**
@@ -206,27 +207,36 @@ function FrostCheckPanel({
     input.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [prefill])
 
-  // Poll the job while it's queued or processing.
+  // Poll the job while it's queued or processing. The effect follows the job's id, not the
+  // job object, so each poll's answer doesn't restart the count.
+  const currentId = current?.id
+  const running = current !== null && !finished(current)
   useEffect(() => {
-    if (!current || finished(current)) return
+    if (!currentId || !running) return
     let polls = 0
-    const timer = setInterval(() => {
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
       polls += 1
-      if (polls > POLL_LIMIT) {
-        clearInterval(timer)
-        setStale(true)
-        return
-      }
+      if (polls === POLL_LIMIT) setStale(true)
       api
-        .frostCheck(current.id)
+        .frostCheck(currentId)
         .then(({ check }) => {
+          if (cancelled) return
           setCurrent(check)
           if (finished(check)) reload()
         })
         .catch(() => undefined) // a missed poll is retried on the next tick
-    }, POLL_MS)
-    return () => clearInterval(timer)
-  }, [current, reload])
+        .finally(() => {
+          if (!cancelled) timer = setTimeout(tick, polls < POLL_LIMIT ? POLL_MS : SLOW_POLL_MS)
+        })
+    }
+    timer = setTimeout(tick, POLL_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [currentId, running, reload])
 
   async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -249,7 +259,6 @@ function FrostCheckPanel({
     }
   }
 
-  const running = current !== null && !finished(current)
   return (
     <section className="card" aria-labelledby="frost-heading">
       <h2 id="frost-heading">Frost check</h2>

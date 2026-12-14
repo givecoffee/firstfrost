@@ -1,6 +1,6 @@
 #!/bin/sh
 # QA for the queued frost checks (ADR-012): the API answers 202 at once, the worker
-# does the work, and a stopped worker loses nothing. Drives the real API with curl and reads
+# does the work, and a stopped worker or a broker restart loses nothing. Drives the real API with curl and reads
 # queue depths from the broker. Prints PASS or FAIL per check and exits non-zero if any
 # check fails. Needs curl and jq, and the full stack (docker compose up -d --wait).
 #
@@ -9,6 +9,11 @@
 # The worker takes WORK_DELAY_MS (default 3000) per check on purpose, so the backlog is
 # visible. Poison messages and duplicates are covered by apps/worker/test/worker.test.ts.
 set -u
+# Without curl or jq every request or id below comes back empty and the run fails in ways
+# that point at the API, so stop before the first request and say which tool is missing.
+for tool in curl jq; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "mq-qa.sh needs $tool on PATH. Install it, then run this again." >&2; exit 2; }
+done
 COMPOSE=${COMPOSE:-docker compose}
 BASE=${BASE:-http://127.0.0.1:8081}
 failed=0
@@ -89,7 +94,8 @@ echo "  frost.checks 6 s after the burst: $(depth frost.checks)"
 # shellcheck disable=SC2086
 wait_done "$J" 60 $ids && pass "2b. all five finished" || fail "2b. burst not finished after 60 s"
 
-# 3. Stop the worker: jobs wait on the queue, nothing is lost, and they finish on restart.
+# 3. Stop the worker: jobs wait on the queue, survive a broker restart, and finish once the
+# worker is back.
 $COMPOSE stop worker > /dev/null 2>&1
 set -- $(queue "$J" "$G" -6); a=$3
 set -- $(queue "$J" "$G" -7); b=$3
@@ -103,8 +109,17 @@ check "3a. first job still queued with no worker" "$(status "$J" "$a")" queued
 check "3b. second job still queued with no worker" "$(status "$J" "$b")" queued
 case "$(depth frost.checks)" in "2 ready"*) pass "3c. both messages are waiting on the queue" ;;
   *) fail "3c. queue shows $(depth frost.checks)" ;; esac
+$COMPOSE restart rabbitmq > /dev/null 2>&1
+i=0 # the broker takes a while to load its queues; rabbitmqctl fails until it has
+while [ $i -lt 60 ]; do
+  case "$(depth frost.checks 2> /dev/null)" in "2 ready"*) break ;; esac
+  sleep 1; i=$((i + 1))
+done
+echo "  frost.checks after a broker restart: $(depth frost.checks 2> /dev/null)"
+case "$(depth frost.checks 2> /dev/null)" in "2 ready"*) pass "3d. both messages survived a broker restart" ;;
+  *) fail "3d. after a broker restart the queue shows $(depth frost.checks 2> /dev/null)" ;; esac
 $COMPOSE start worker > /dev/null 2>&1
-wait_done "$J" 30 "$a" "$b" && pass "3d. restarted worker finished both" || fail "3d. not finished after restart"
+wait_done "$J" 60 "$a" "$b" && pass "3e. restarted worker finished both" || fail "3e. not finished after restart"
 
 # 4. Nothing ended up in the dead-letter queue.
 echo "  frost.checks.dead: $(depth frost.checks.dead)"
