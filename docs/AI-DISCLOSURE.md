@@ -2,7 +2,7 @@
 
 FirstFrost's architecture is mine. I set it in my FirstFrost design documents and worked it out first in my earlier [prototype](https://github.com/givecoffee/ff-prototype) and [MVP](https://github.com/givecoffee/firstfrostmvp) repos, all named below, and the build follows them. Claude (Anthropic) helped implement it: it wrote much of the code, tests and docs under my direction, and I review what it produces. Where Claude proposed a specific that my documents leave open, it is listed below as "Claude proposed, I reviewed and kept", with its alternatives in an ADR.
 
-To rebuild FirstFrost from scratch, see the [rebuild prompts](REBUILD-PROMPTS.md), one standalone prompt per feature, or the step-by-step [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/). Both are written from my documents and the current code; neither is a record that contains any sensitive information. 
+To rebuild FirstFrost from scratch, see the [rebuild prompts](REBUILD-PROMPTS.md), one standalone prompt per feature, or the step-by-step [rebuild spec](https://givecoffee.github.io/AD371/rebuild-spec/). Both are written from my documents and the current code; neither is a record that contains any sensitive information.
 
 ## My design documents
 
