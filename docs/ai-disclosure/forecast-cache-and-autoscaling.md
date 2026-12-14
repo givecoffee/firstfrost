@@ -93,7 +93,7 @@ What I checked and confirmed on the same run:
 - **No errors:** after the spike, two replicas were healthy, and the API's log for the last 10 minutes had 0 lines at error or fatal, 0 "valkey unavailable" and 0 "too many connections".
 - **Valkey down:** with Valkey stopped the forecast still answered, `X-Cache: BYPASS` in 169 ms, and `/api/healthz` showed `"valkey":"unavailable"` with Postgres, MongoDB and RabbitMQ ok. After `docker compose start valkey`, the next requests were `MISS` and then `HIT`.
 - **DevTools:** every `forecast` request in the Network tab was a 200.
-- **Full QA:** `sh scripts/cache-qa.sh` and `sh scripts/scale-qa.sh` passed every check. `scale-qa.sh` went from 2 to 4 to 6, had all six ready 26 seconds after the first scale-up, and went back to 2 about 35 seconds after the spike ended.
+- **Full QA:** `sh scripts/cache-qa.sh` and `sh scripts/scale-qa.sh` passed every check. In `scale-qa.sh` the first scale-up came at 90% of the reservation, it went from 2 to 4 to 6, all six were ready 26 seconds after the first scale-up, the load balancer saw no answer other than 200 and the API logged no errors during the spike, and it went back to 2 in one step about 15 seconds after k6 finished.
 
 RabbitMQ showed as down once during my run, which doesn't touch the forecast path; I didn't capture why, and `/api/healthz` showed it ok again later in the run.
 
