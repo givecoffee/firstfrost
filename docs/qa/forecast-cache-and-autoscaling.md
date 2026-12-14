@@ -13,13 +13,18 @@ CI runs both on every pull request, with the simulated source. To watch each res
 
 ```sh
 sh scripts/init-secrets.sh            # adds the two Valkey passwords and secrets/valkey_users.acl
-FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
-  docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait
+grep '^FORECAST_SOURCE' .env          # open-meteo; a .env made before this change may say simulated
+export GIT_SHA=$(git rev-parse --short HEAD)
+export FF_TAG=$GIT_SHA APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true
+docker compose build
+docker compose up -d --wait --wait-timeout 180
 ```
 
+Run the two `export` lines in every terminal. The autoscaler adds replicas with `docker compose up --scale` from its own terminal, so without them it looks for an image tagged `local` and gives new replicas different settings.
+
 - App: `http://localhost:8081`, through the load balancer, starting with **2** API replicas.
-- The forecast comes from Open-Meteo through the egress proxy. If Open-Meteo is slow or down that day, start with `FORECAST_SOURCE=simulated` added to the command above: the same 500 ms "slow source" CI uses.
-- Make a garden, set its location (**Use my location**, or type one), and add a planting.
+- The forecast comes from Open-Meteo through the egress proxy, and the forecast card's footer names the source that answered. Compose reads `.env`, so its `FORECAST_SOURCE` wins over the default in `compose.yaml`. If Open-Meteo is slow or down that day, set `FORECAST_SOURCE=simulated` in `.env` and run `docker compose up -d --wait api`: the same 500 ms "slow source" CI uses.
+- Make a garden, type its location (typing keeps your own area off screen), and add a planting.
 - Terminal A, Valkey's CLI as the admin user (leave it open):
 
   ```sh
@@ -41,12 +46,16 @@ FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
 
 - In the browser, open the garden. In DevTools, click the `forecast` request: **Response Headers** shows `X-Cache: MISS` and `Server-Timing` with the source's time (hundreds of ms). The **Timing** tab shows the wait.
 - Reload: `X-Cache: HIT`, a few milliseconds. Say the two numbers out loud. The target is under 20 ms for a hit.
-- In terminal C, the same with curl (cookie from DevTools → Application → Cookies):
+- In terminal C, the same with curl, as a throwaway account so no real password or session cookie goes on screen. The variables live only in that terminal:
 
   ```sh
-  curl -s -o /dev/null -D - -w 'total %{time_total}s\n' -b "__Host-ff_session=…" \
-    http://localhost:8081/api/gardens/<garden id>/forecast | grep -iE 'x-cache|server-timing|total'
+  B=http://127.0.0.1:8081 J=/tmp/ffc.jar H='content-type: application/json'
+  curl -s -o /dev/null -w 'register %{http_code}\n' -c $J -H "$H" -d "{\"email\":\"cache-$(date +%s)@example.com\",\"password\":\"correct horse battery staple\"}" $B/api/auth/register
+  G=$(curl -s -b $J -H "$H" -d '{"name":"Cache bed","kind":"outdoor","plantings":[],"location":{"lat":45.523,"lon":-122.676}}' $B/api/gardens | jq -r .garden.id)
+  curl -s -o /dev/null -D - -w 'total %{time_total}s\n' -b $J $B/api/gardens/$G/forecast | grep -iE 'x-cache|server-timing|total'
   ```
+
+  Each `Server-Timing` has `cache;dur=` (Valkey's time) and `source;dur=` (Open-Meteo's). When a hit's total is much bigger than its `cache;dur`, the time went to Docker Desktop's networking, not the API.
 
 - In terminal A:
 
@@ -69,15 +78,20 @@ FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
 
 - Terminal C: `docker compose ps api`. Two replicas, the baseline.
 - Terminal B: `pnpm autoscale`. Its first line states the policy: 2–6 replicas, target 50% of 0.5 CPU each, a check every 5 s, a 60 s scale-down window. Each line after is one check: replicas, each replica's CPU, the average against the reservation, and the decision.
-- Terminal C: `sh scripts/spike.sh` (40 users for 60 s; `VUS=60 HOLD=90s sh scripts/spike.sh` for a bigger spike).
-- Point at terminal B as the CPU average climbs past 50% and the line says `scale-up 4`. Run `docker compose ps api` again: the new replicas start, go healthy, and the load balancer picks them up within 2 s. Then point at the CPU per replica coming down as the work spreads.
+- Terminal C: `sh scripts/spike.sh` (40 users for 60 s; `VUS=60 HOLD=90s sh scripts/spike.sh` for a bigger spike). The first run pulls the k6 image, so run `docker pull -q grafana/k6:2.4.0` beforehand.
+- Point at terminal B as the CPU average climbs past 50% and a line ends in `-> scale-up 4`. Read each line's end, after the arrow: most say `hold`, and only a change of replica count says `scale-up` or `scale-down`. Run `docker compose ps api` again: the new replicas start, go healthy, and the load balancer picks them up within 2 s. Then point at the CPU per replica coming down as the work spreads.
 - In DevTools, reload the garden during the spike: still `200`, still `X-Cache: HIT`.
 - When k6 finishes, its summary: requests per second, `http_req_failed` 0%, the `cache_hit` count, and `forecast_hit_ms` p95.
 
 ## Scale-down, cooldown and trade-offs
 
-- Terminal B after the spike: CPU near 0, but the line says `hold … waiting out the window` for 60 s. That's the stabilization window that stops flapping. Then `scale-down 2`.
-- `docker compose ps api`: back to 2. Nothing crashed: `docker compose logs api --since 5m | grep -iE 'error|crash'` is empty apart from the scale-down's normal shutdowns.
+- Terminal B after the spike: CPU near 0, but the line says `hold … waiting out the window` for 60 s. That's the stabilization window that stops flapping. Then `scale-down`. It can come in stages (6, then 3, then 2): the window keeps the highest recommendation it saw, as the Kubernetes HPA does, and an idle replica's health check can read as a short CPU spike.
+- `docker compose ps api`: back to 2. Nothing failed: this counts the API's error lines, cache outages and connection-limit errors, and should print `0`:
+
+  ```sh
+  docker compose logs --no-log-prefix --since 10m api | grep -ciE '"level":"(error|fatal)"|valkey unavailable|too many connections'
+  ```
+
 - Failing open (optional, 20 s): `docker compose stop valkey`, reload the garden: `X-Cache: BYPASS`, the page still works. `docker compose start valkey`, reload twice: `MISS`, then `HIT`.
 - Trade-off: the cache means most of the spike never reaches the forecast service and costs each replica little, so the autoscaler has less to do. Autoscaling is the safety net for what can't be cached: logins, the first request for a new cell, writes.
 
@@ -105,4 +119,5 @@ FF_TAG=1.2.0 APP_ORIGIN=http://localhost:8081 COOKIE_SECURE=true \
 - The first full CI spike passed k6's 1% threshold with 688 failed requests, and they were real: 572 forecast requests got a 500 because six replicas' connection pools added up to more than the database role allows. Fixed in the pool size and the role's limit (ADR-013), and the spike now fails on any API error. On a server whose database was created before this change, the role keeps its old limit until you run `ALTER ROLE ff_app CONNECTION LIMIT 60;` once as the Postgres superuser.
 
 - `scripts/cache-qa.sh` and `scripts/scale-qa.sh` were run by CI, not in Claude's workspace, because the container images can't be built there. The CI run's step summary has the autoscaler's log and the k6 thresholds.
-- The real Open-Meteo path was checked only up to the proxy (a request to another host was refused and logged). Claude's workspace can't reach Open-Meteo, and CI uses the simulated source, so the first real forecast through the proxy will be on your machine. If it fails, the API answers 503 with a plain message and the proxy's log (`docker compose logs egress`) shows why.
+- The real Open-Meteo path was checked only up to the proxy (a request to another host was refused and logged). Claude's workspace can't reach Open-Meteo, and CI uses the simulated source. The first real forecast through the proxy was on a Windows PC with Docker Desktop: its findings are in the [AI disclosure](../ai-disclosure/forecast-cache-and-autoscaling.md#flaws-hallucinations-and-fixes-i-found). If it fails, the API answers 503 with a plain message and the proxy's log (`docker compose logs egress`) shows why. Squid writes a tunnel's line when the tunnel closes, so give it a few seconds after the request.
+- `scale-qa.sh` takes about four minutes, and most of its output comes at the end.

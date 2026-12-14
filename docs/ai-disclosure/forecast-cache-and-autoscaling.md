@@ -20,6 +20,39 @@ Claude proposed these and I reviewed and kept them ([ADR-013](../adr/0013-foreca
 - `apps/api/test/forecast.test.ts` (20 tests), `tools/autoscaler/test/decide.test.ts` (13 tests), `packages/core/src/forecast.test.ts` (5 tests)
 - ADR-013, the README sections, [docs/qa/forecast-cache-and-autoscaling.md](../qa/forecast-cache-and-autoscaling.md) and this file
 
+## Prompts
+
+**Build**
+
+```text
+Act as a senior cloud architect specializing in caching and elastic scaling for containerized web services. FirstFrost is a pnpm monorepo with a Hono API on Node.js, a React 19 + Vite web app, PostgreSQL 18 as the source of truth, and Docker Compose behind a Caddy load balancer with two stateless API replicas. Add a per-garden frost forecast from a third-party weather API, cache it so repeat requests never reach that API, and scale the API replicas automatically with load.
+
+Requirements:
+
+Cache (cache-aside):
+- An external, shared cache (Valkey) that every replica reads and writes, never an in-process map, so replicas cannot disagree.
+- Keys built from a coarse, rounded location rather than a garden id or exact coordinates, so neighbouring gardens share one entry and no precise location is stored.
+- A TTL on every write, with jitter so entries for many locations do not expire together, and single flight per replica so a burst on a cold key makes one upstream call.
+- Fail open: when the cache is unreachable the API still answers from the source and says so, and recovers on its own when the cache returns.
+- Response headers that prove the path taken (X-Cache: HIT, MISS or BYPASS, and Server-Timing for cache and source time). Target: hits under 20 ms end to end.
+- Least privilege: an application cache user limited to the forecast key pattern and the read and write commands it needs, an admin user for operators, the default user disabled, and a memory cap with an eviction policy.
+
+Egress:
+- The API has no direct route to the internet. Its only way out is an egress proxy that allows HTTPS to the one forecast host and refuses and logs everything else.
+
+Autoscaling:
+- A horizontal autoscaler for the API service that follows the Kubernetes HPA algorithm: desired = ceil(current x average utilization / target), measured against each replica's CPU reservation, with a tolerance band, a bounded scale-up step, a scale-down stabilization window, and minimum and maximum replica counts. Count only healthy replicas.
+- New replicas must join the load balancer without dropped requests, and the database role's connection limit must cover the maximum replica count times the pool size.
+
+Deliverables: the services and configuration, the cache service and route with tests against real Valkey, the autoscaler with unit tests for its decisions, a k6 load test, QA scripts that prove miss then hit timing, the TTL, the cache user's limits, fail-open, the egress allowlist, scale-out under a spike with zero errors and scale-in after the window, an ADR comparing caching with scaling alone, and steps to run and verify it on Windows with Git Bash and Docker Desktop.
+```
+
+**Review**
+
+```text
+Act as a senior site reliability engineer reviewing a caching and autoscaling change before release. Against a running stack, verify each item and report it as pass or fail with command output or a screenshot as evidence: the forecast really comes from the third-party source through the egress proxy, not a simulated stand-in; the first request misses and the next hits, with the timings from response headers; the cached key is named for the rounded location and carries a TTL that counts down; the application cache user cannot flush or read other keys; with the cache stopped, the API answers BYPASS and its health check names only the cache; under a load spike the autoscaler adds replicas, every request still succeeds and no replica crash-loops; and after the spike it holds capacity through its window, then scales back to the minimum. Look for shortcuts that only appear to work: an in-memory cache per replica, a write with no TTL, configuration that silently overrides the intended source, a utilization signal distorted by the container's own housekeeping, a connection pool that outgrows the database limit at peak, and test output that hides failures behind a pass threshold.
+```
+
 ## Flaws, hallucinations and fixes I found
 
 <!--
@@ -39,7 +72,30 @@ For each finding: what the AI wrote, why it's a problem, what you changed (link 
 If something was fine, say what you checked and how you confirmed it.
 -->
 
-No problems from runs on my own hardware are on record for this feature. Claude's audit against this checklist is in the next section, kept apart from my own findings until I confirm them.
+I ran this week on my Windows PC: Git Bash, with Docker Desktop and the full stack behind the load balancer on port 8081, with Open-Meteo as the source. I found five problems. Three are fixed in this change, and two are explained but not fixed yet.
+
+1. **The app was quietly on the simulated forecast (fixed).** The guide said the first real Open-Meteo forecast would be on my machine. The forecast card filled with seven nights, but its footer said "Simulated forecast for 45.5, -122.7", and the proxy's log had no Open-Meteo line. The cause: my `.env` was made from `.env.example`, which set `FORECAST_SOURCE=simulated`, and Compose reads `.env`, so that value won over the `open-meteo` default in `compose.yaml`. After I set `FORECAST_SOURCE=open-meteo` in `.env`, recreated the API and cleared the cached entry, the footer said "Open-Meteo for 45.5, -122.7". `.env.example` now defaults to `open-meteo` and says the card's footer names the source. A `.env` made earlier keeps its own value, so check that line.
+2. **The proxy's log line came late (doc fix).** Right after the real forecast loaded, `docker compose logs egress | grep open-meteo` printed nothing. A few seconds later it showed `TCP_TUNNEL/200 CONNECT api.open-meteo.com:443`. Squid writes the line for an HTTPS tunnel when the tunnel closes, and the API keeps its connection open for a moment after the request. The QA walkthrough now says to wait a few seconds before checking.
+3. **Scale-down came in two steps, not one (doc fix).** After my manual spike the autoscaler went from 6 to 3 replicas, then from 3 to 2 a minute later, where the walkthrough promised one `scale-down 2`. One check a few seconds before the first scale-down read about a quarter of a core on two replicas, which asked for 3. The window keeps the highest recommendation it saw, the same rule as the Kubernetes HPA, so this is the design working. The walkthrough now says it can step down in stages. In `scale-qa.sh`, with a 30-second window, it went from 6 to 2 in one step.
+4. **Idle replicas show short CPU spikes (not fixed yet).** With no traffic, one replica at a time read about 27% of a core for a single check, every 15 to 30 seconds. Against the 0.5 CPU reservation that's over 50%, and it is what asked for the third replica in item 3. The likely cause is the image's own health check, which starts a new Node process every 15 seconds to call `/api/healthz`; the runtime image is built from scratch, so it has no smaller tool to use. It only delays a scale-down by one window. Averaging two readings per replica in the autoscaler would smooth it out.
+5. **`scale-qa.sh` looked stuck (fixed).** After `PASS 0a` it printed nothing for about three minutes while the spike and the scale-in ran, because the k6 output goes to a file until the end. It now prints a line before the spike and before it waits for the scale-in.
+
+What I checked and confirmed on the same run:
+
+- **Real source and egress:** the card's footer named Open-Meteo, and the proxy logged `TCP_TUNNEL/200 CONNECT api.open-meteo.com:443`, the one host it allows.
+- **Hit vs. miss:** the first `curl` was `X-Cache: MISS` in 163 ms, 151 ms of it Open-Meteo (`source;dur=151.1`). The next four were `HIT`: 7.5, 8.5 and 9.1 ms, and one at 57 ms whose `cache;dur=0.4` shows Valkey answered in under half a millisecond, so that time was spent in Docker Desktop's networking, not the API.
+- **TTL and key:** `SCAN` found one key, `forecast:v1:45.5:-122.7`, named for the rounded location. Its TTL read 692 about four minutes after it was cached, so it started near 942 seconds: 900 plus jitter. `GET` showed the seven nights with `"source":"open-meteo"`.
+- **Shared cache, not in-memory:** the one key in Valkey served every replica, and `cache-qa.sh` 2d showed a second garden in the same cell getting a `HIT`.
+- **Least privilege:** `FLUSHALL` as the API's user `ff_app` got `NOPERM User ff_app has no permissions to run the 'flushall' command`.
+- **Requests and limits:** the autoscaler's first line read `target 50% of 0.5 CPU each`, the reservation from `compose.yaml`. The database role's connection limit on my volume was 60.
+- **Scale-out:** 40 users of k6 took the average to 103% of the reservation, and the autoscaler went to 4 (it needed 5, capped at double), then to 6 nine seconds later. All six were ready 25 seconds after the first scale-up.
+- **Flapping:** after the load stopped, the autoscaler held 6 through the 60-second window before it scaled in. I didn't try `--stabilization 0`.
+- **No errors:** after the spike, two replicas were healthy, and the API's log for the last 10 minutes had 0 lines at error or fatal, 0 "valkey unavailable" and 0 "too many connections".
+- **Valkey down:** with Valkey stopped the forecast still answered, `X-Cache: BYPASS` in 169 ms, and `/api/healthz` showed `"valkey":"unavailable"` with Postgres, MongoDB and RabbitMQ ok. After `docker compose start valkey`, the next requests were `MISS` and then `HIT`.
+- **DevTools:** every `forecast` request in the Network tab was a 200.
+- **Full QA:** `sh scripts/cache-qa.sh` and `sh scripts/scale-qa.sh` passed every check. `scale-qa.sh` went from 2 to 4 to 6, had all six ready 26 seconds after the first scale-up, and went back to 2 about 35 seconds after the spike ended.
+
+RabbitMQ showed as down once during my run, which doesn't touch the forecast path; I didn't capture why, and `/api/healthz` showed it ok again later in the run.
 
 ## Claude's audit against my checklist
 
@@ -65,6 +121,8 @@ What Claude got wrong or missed while building this, how each one was caught, an
 | 7   | **Bug.** The API built and passed every test, but the image crashed on start: `Dynamic require of "node:crypto" is not supported`. esbuild's ESM bundle can't inline `@redis/client`, which is CommonJS. This is the same mistake as `amqplib` in the frost-check queue: the tests run the TypeScript source, and the build was checked but the bundle wasn't started.                                                                                   | CI. In the first run on [PR #50](https://github.com/givecoffee/firstfrost/pull/50), `docker compose up --wait` reported the `api` replicas unhealthy, and their log showed the error.                                    | `--external:@redis/client` in the API build, like `pg` and `amqplib`; the image already copies it from `node_modules`. [Commit 8c1a18f](https://github.com/givecoffee/firstfrost/commit/8c1a18ff6dae996aaaff6ff8b12855c6e4ba98b0)                                                                                                                                               |
 | 8   | **Bug.** The QA script's least-privilege checks (3a to 3d) logged in as the API's Valkey user by reading its password from inside the Valkey container, but that container only mounts the admin password. Every check failed with `WRONGPASS`, so the script couldn't show the ACL working even though it was. 3a also used `EXISTS`, which the app user isn't allowed.                                                                                 | CI, in the run after the bundle fix: `cat: can't open '/run/secrets/valkey_app_password'`.                                                                                                                               | The script reads each password from the host's `secrets/` file and passes it on stdin; 3a reads the key with `GET`. Same fix for the `FLUSHALL` command in the run sheet. [Commit 03338c0](https://github.com/givecoffee/firstfrost/commit/03338c099c3ee4b70f85a9f15da7c2f4747a2fe7)                                                                                            |
 | 9   | **Wrong claim.** The spike passed its k6 threshold (under 1% failed), and Claude's first summary called the run a pass without checking the 688 of 95,062 requests that weren't 200. They were 572 answers of 500 on the forecast route, all `too many connections for role "ff_app"`: six replicas with a pool of 10 each can open 60 connections, and the role allowed 20. Scaling out made the API less reliable, which is the opposite of the point. | Claude added a breakdown of non-200 answers and API errors to `scale-qa.sh` ([commit 4f947b6](https://github.com/givecoffee/firstfrost/commit/4f947b6f3d1a722641bf93f9b0d39c5b0c0971ff)) and read the next CI run's log. | Pool size is a setting (`DB_POOL_MAX`, default 4), the role's limit is 60 with the arithmetic written beside it ([ADR-013](../adr/0013-forecast-cache-and-autoscaling.md)), and `scale-qa.sh` fails on any API error during the spike (1c) instead of tolerating 1%. [Commit 087a54b](https://github.com/givecoffee/firstfrost/commit/087a54b726cd4b6b945d3a6c45c27d768e11adaf) |
+| 10  | **Wrong assumption.** `.env.example` set `FORECAST_SOURCE=simulated`, while `compose.yaml` defaulted to `open-meteo` and the QA walkthrough said the first real forecast would be on Rae's machine. `init-secrets.sh` copies `.env.example` to `.env`, and Compose reads `.env`, so the stack served the simulated source with nothing on screen but the card's footer to say so.                                                                        | Rae's run: the card's footer said "Simulated forecast" and the proxy's log had no Open-Meteo line.                                                                                                                       | `.env.example` defaults to `open-meteo` and says what wins over what; the walkthrough checks the `.env` line. [PR #80](https://github.com/givecoffee/firstfrost/pull/80)                                                                                                                                                                                                        |
+| 11  | **Wrong claim.** The walkthrough said the autoscaler would end the cooldown with one `scale-down 2`, and implied the proxy logs a request as soon as it's made. On Rae's run it stepped down 6, 3, 2, which is what its own window rule does, and the proxy's line came a few seconds later, when the tunnel closed. `scale-qa.sh` also printed nothing for about three minutes, which read as stuck.                                                    | Rae's run, against the walkthrough.                                                                                                                                                                                      | The walkthrough explains both, and `scale-qa.sh` says what it's waiting for. [PR #80](https://github.com/givecoffee/firstfrost/pull/80)                                                                                                                                                                                                                                         |
 
 ## How it was tested
 

@@ -37,6 +37,7 @@ sleep 6
 # The spike (scripts/spike.sh). k6 exits non-zero when a threshold fails: errors over 1%,
 # or cache hits slower than 500 ms at the 95th percentile.
 spike_started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+echo "      running the spike (${VUS:-40} users, ${HOLD:-90s} hold); k6 prints its summary when it ends"
 HOLD=${HOLD:-90s} sh scripts/spike.sh > "$tmp/k6.txt" 2>&1
 k6_status=$?
 head -n 1 "$tmp/k6.txt"
@@ -70,6 +71,7 @@ first_up=$(jq -rs 'map(select(.action == "scale-up")) | first | "\(.time) at \(.
 
 # After the spike: the window holds the extra replicas for STABILIZATION seconds, then lets go.
 limit=$((STABILIZATION + 60)); i=0
+echo "      waiting for the scale-in (the ${STABILIZATION} s window, up to ${limit} s)"
 while [ $i -lt $limit ] && [ "$(replicas)" -gt 2 ]; do sleep 5; i=$((i + 5)); done
 check "2a. scaled back in to the minimum after the spike (in about ${i} s)" "$(replicas)" 2
 downs=$(jq -s 'map(select(.action == "scale-down")) | length' "$tmp/scale.log")
