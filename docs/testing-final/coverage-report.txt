@@ -1,0 +1,38 @@
+FirstFrost core package: v8 coverage (pnpm test:coverage)
+
+Files at 100% in every column (auth.ts after the new tests, units.ts, forecast.ts, schemas.ts) are left out of the text table by the reporter. The HTML report, written to packages/core/coverage/index.html, lists every file.
+
+== Before the white-box tests (4 test files, 24 tests) ==
+-------------|---------|----------|---------|---------|-------------------
+File         | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s
+-------------|---------|----------|---------|---------|-------------------
+All files    |   89.47 |    72.22 |   84.21 |   88.73 |
+ auth.ts     |      50 |        0 |       0 |      50 | 15,50-55
+ browser.ts  |       0 |      100 |     100 |       0 | 10
+ config.ts   |     100 |       75 |     100 |     100 | 25
+ frost.ts    |     100 |       75 |     100 |     100 | 92-102
+ gardens.ts  |      95 |      100 |      50 |      95 | 62
+-------------|---------|----------|---------|---------|-------------------
+
+== After whitebox.test.ts (5 test files, 34 tests) ==
+ Test Files  5 passed (5)
+      Tests  34 passed (34)
+   Duration  457ms (import 59%, worker 20%, tests 13%, transform 7%)
+
+ % Coverage report from v8
+-------------|---------|----------|---------|---------|-------------------
+File         | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s
+-------------|---------|----------|---------|---------|-------------------
+All files    |   97.36 |    88.88 |   94.73 |   97.18 |
+ browser.ts  |       0 |      100 |     100 |       0 | 10
+ config.ts   |     100 |       75 |     100 |     100 | 25
+ frost.ts    |     100 |     87.5 |     100 |     100 | 92
+ gardens.ts  |      95 |      100 |      50 |      95 | 62
+-------------|---------|----------|---------|---------|-------------------
+
+=============================== Coverage summary ===============================
+Statements   : 97.36% ( 74/76 )
+Branches     : 88.88% ( 16/18 )
+Functions    : 94.73% ( 18/19 )
+Lines        : 97.18% ( 69/71 )
+================================================================================
