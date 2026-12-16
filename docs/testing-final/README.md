@@ -1,6 +1,6 @@
 # Software testing final: FirstFrost
 
-A test project on an existing application, done by two partners: Rae and [Partner name].
+A test project on an existing application, done by two partners: Rae and @adeno2003.
 
 ## The application
 

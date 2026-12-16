@@ -35,18 +35,18 @@ Tests designed from the code of two functions in the shared core package, writte
 
 ## 2. Test cases
 
-| Test case (in `whitebox.test.ts`)                                                | Technique    | Covers                 | Expected                                                   |
-| -------------------------------------------------------------------------------- | ------------ | ---------------------- | ---------------------------------------------------------- |
-| runs every statement on the outdoor path, including the map and the final return | Statement    | S1, D2, L1, D3, S3, S4 | One planting flagged with margin 1                         |
-| runs the early return for a sheltered garden                                     | Statement    | S1, D1, S2             | `sheltered: true`, nothing checked                         |
-| takes the false side of the risk check for every planting                        | Branch       | D4                     | `checked: 3`, `atRisk: []`                                 |
-| breaks a tie in margin with the crop name (the right side of \|\|)               | Branch       | D5, D6                 | Basil, Tomato (both margin 10), then Pea                   |
-| handles zero plantings                                                           | Loop         | L1, L2 zero times      | `checked: 0`, nothing at risk                              |
-| handles one planting                                                             | Loop         | L1, L2 once            | `checked: 1`, one at risk                                  |
-| handles many plantings                                                           | Loop         | L1, L2 25 times        | `checked: 25`, 13 at risk                                  |
-| returns an empty object when there are no issues                                 | Loop         | F1 zero times          | `{}`                                                       |
-| maps one issue to its field                                                      | Branch, Loop | F1 once, F2, F4        | `{ password: 'Password must be at least 12 characters.' }` |
-| keeps the first message per field and files a pathless issue under "form"        | Branch, Loop | F1 many, F3, F5        | `{ password: 'Too short' }`, then key `form`               |
+| Test case (in `whitebox.test.ts`)                                                | Technique    | Covers                   | Expected                                                   |
+| -------------------------------------------------------------------------------- | ------------ | ------------------------ | ---------------------------------------------------------- |
+| runs every statement on the outdoor path, including the map and the final return | Statement    | S1, D2, L1, D3, S3, S4   | One planting flagged with margin 1                         |
+| runs the early return for a sheltered garden                                     | Statement    | S1, D1, S2               | `sheltered: true`, nothing checked                         |
+| takes the false side of the risk check for every planting                        | Branch       | D4                       | `checked: 3`, `atRisk: []`                                 |
+| breaks a tie in margin with the crop name (the right side of \|\|)               | Branch       | D5, D6                   | Basil, Tomato (both margin 10), then Pea                   |
+| handles zero plantings                                                           | Loop         | L1, L2 zero times        | `checked: 0`, nothing at risk                              |
+| handles one planting                                                             | Loop         | L1, L2 once              | `checked: 1`, one at risk                                  |
+| handles many plantings                                                           | Loop         | L1 25 times, L2 13 times | `checked: 25`, 13 at risk                                  |
+| returns an empty object when there are no issues                                 | Loop         | F1 zero times            | `{}`                                                       |
+| maps one issue to its field                                                      | Branch, Loop | F1 once, F2, F4          | `{ password: 'Password must be at least 12 characters.' }` |
+| keeps the first message per field and files a pathless issue under "form"        | Branch, Loop | F1 many, F3, F5          | `{ password: 'Too short' }`, then key `form`               |
 
 ## 3. Results
 
