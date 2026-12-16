@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { GardenLocation, type GardenLocationT } from './forecast.ts'
+import { FORECAST_LOW_RANGE } from './frost.ts'
 
 // Gardens, plantings and planting journals (ADR-011). Shared by the forms and the API,
 // so a value the form accepts is a value the API accepts.
@@ -100,7 +101,10 @@ export const EntryInput = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('frost'),
     note,
-    lowC: z.number().min(-60).max(20),
+    lowC: z
+      .number('Enter the low as a number.')
+      .min(FORECAST_LOW_RANGE.min, `The low must be ${FORECAST_LOW_RANGE.min}°C or warmer.`)
+      .max(FORECAST_LOW_RANGE.max, `The low must be ${FORECAST_LOW_RANGE.max}°C or colder.`),
     covered: z.boolean(),
   }),
 ])

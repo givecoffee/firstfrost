@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { ApiError, api } from '../api.ts'
 import { Link, navigate } from '../router.tsx'
+import { buildEntry } from './entryForm.ts'
 import { ForecastPanel } from './Forecast.tsx'
 import { fieldsOf, messageOf, useApi } from './useApi.ts'
 
@@ -570,28 +571,17 @@ function AddEntry({ plantingId, onAdded }: { plantingId: string; onAdded: () => 
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
-  function entry(): EntryInputT {
-    const n = Number(amount)
-    switch (kind) {
-      case 'water':
-        return { kind, note, ...(amount ? { liters: n } : {}) }
-      case 'feed':
-        return { kind, note, ...(product ? { product } : {}) }
-      case 'observe':
-        return { kind, note }
-      case 'harvest':
-        return { kind, note, grams: n }
-      case 'frost':
-        return { kind, note, lowC: n, covered }
-    }
-  }
-
   async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault()
+    const built = buildEntry({ kind, note, amount, product, covered })
+    if (!built.ok) {
+      setErrors(built.errors)
+      return
+    }
     setBusy(true)
     setErrors({})
     try {
-      await api.addEntry(plantingId, entry())
+      await api.addEntry(plantingId, built.entry)
       setNote('')
       setAmount('')
       setProduct('')

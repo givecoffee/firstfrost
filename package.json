@@ -21,7 +21,7 @@
     "test:coverage": "pnpm --filter @firstfrost/core test:coverage",
     "test": "pnpm --recursive --workspace-concurrency=1 test",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
-    "test:unit": "pnpm --filter @firstfrost/core --filter @firstfrost/autoscaler test",
+    "test:unit": "pnpm --filter @firstfrost/core --filter @firstfrost/web --filter @firstfrost/autoscaler test",
     "autoscale": "node tools/autoscaler/src/main.ts"
   },
   "devDependencies": {
