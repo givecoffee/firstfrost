@@ -19,5 +19,3 @@
 | #83 | Rae        | Fix for DEF-01 and DEF-02 with confirmation tests    |
 | #84 | Rae        | Test plan, testing documentation and white-box tests |
 | #84 | Aden Osman | Test documentation review and live results           |
-
-Each partner fills in their own column and the empty rows before submission.
