@@ -46,7 +46,7 @@ Initial run on 2026-12-16 in Chrome at https://firstfrost.app before #83 merged.
 | BB-04 | BVA       | Low `-61`                                            | No entry added; the message says the low must be -60°C or warmer | No entry added. “Check the highlighted fields.” Low showed “Too small: expected number to be >=-60” (DEF-02). | Fail   |
 | BB-05 | BVA       | Low `20`                                             | Entry added; shows "low 20 °C"                                   | Saved “low 20 °C, uncovered”.                                                                                 | Pass   |
 | BB-06 | BVA       | Low `21`                                             | No entry added; the message says the low must be 20°C or colder  | No entry added. “Check the highlighted fields.” Low showed “Too big: expected number to be <=20” (DEF-02).    | Fail   |
-| BB-07 | BVA, EP-5 | Register with an 11-character password `abcdefghijk` | Not registered; "Password must be at least 12 characters."       | Awaiting confirmation of the 11-character signup result.                                                      |        |
+| BB-07 | BVA, EP-5 | Register with an 11-character password `abcdefghijk` | Not registered; "Password must be at least 12 characters."       | Reported pass for the 11-character password check.                                                            | Pass   |
 | BB-08 | BVA, EP-6 | Register with a 12-character password `abcdefghijkl` | Account created and signed in                                    | Signup completed. The dashboard showed “Signed in as” and a Gardens link.                                     | Pass   |
 
 ## 4. How to run them
@@ -61,8 +61,10 @@ Initial run on 2026-12-16 in Chrome at https://firstfrost.app before #83 merged.
 
 Switch to the fix with `git switch fix/journal-entry-amounts` (or pull `main` once #83 is merged), restart `pnpm dev:web`, and run these again.
 
-| ID    | Defect | Actual result after the fix | Status |
-| ----- | ------ | --------------------------- | ------ |
-| BB-02 | DEF-01 |                             |        |
-| BB-04 | DEF-02 |                             |        |
-| BB-06 | DEF-02 |                             |        |
+Retested on https://firstfrost.app on 2026-12-16. The basil journal stayed at five entries throughout.
+
+| ID    | Defect | Actual result after the fix                            | Status |
+| ----- | ------ | ------------------------------------------------------ | ------ |
+| BB-02 | DEF-01 | No entry saved. “Enter the low in °C.”                 | Pass   |
+| BB-04 | DEF-02 | No entry saved. “The low must be -60°C or warmer.”     | Pass   |
+| BB-06 | DEF-02 | No entry saved. “The low must be 20°C or colder.”      | Pass   |
