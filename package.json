@@ -18,10 +18,10 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "test:coverage": "pnpm --filter @firstfrost/core test:coverage",
     "test": "pnpm --recursive --workspace-concurrency=1 test",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test",
     "test:unit": "pnpm --filter @firstfrost/core --filter @firstfrost/autoscaler test",
-    "test:coverage": "pnpm --filter @firstfrost/core test:coverage",
     "autoscale": "node tools/autoscaler/src/main.ts"
   },
   "devDependencies": {
