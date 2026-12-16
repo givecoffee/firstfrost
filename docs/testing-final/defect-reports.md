@@ -2,8 +2,8 @@
 
 | ID     | Title                                               | Severity | Priority | Status                    |
 | ------ | --------------------------------------------------- | -------- | -------- | ------------------------- |
-| DEF-01 | A blank frost low is saved as 0 °C                  | Major    | High     | Fixed in #83, retest open |
-| DEF-02 | Frost journal entries show technical range messages | Minor    | Low      | Fixed in #83, retest open |
+| DEF-01 | A blank frost low is saved as 0 °C                  | Major    | High     | Closed                    |
+| DEF-02 | Frost journal entries show technical range messages | Minor    | Low      | Closed                    |
 
 ## DEF-01
 
@@ -19,7 +19,7 @@
 | Actual             | The entry is saved and the journal shows "low 0 °C, covered". A frost night the gardener never measured becomes part of their record. The same conversion turns a blank harvest weight into 0, which the API then refuses with "Too small: expected number to be >0". |
 | Severity           | **Major**: wrong data is stored without any warning, and gardeners read these entries back when deciding when to plant and cover crops.                                                                                                                               |
 | Priority           | **High**: two clicks reproduce it, and every blank entry adds a false record.                                                                                                                                                                                         |
-| Status             | Fixed in #83: the form keeps a blank box as missing and shows "Enter the low in °C." Confirmation test: `apps/web/src/pages/entryForm.test.ts`. Retest: BB-02.                                                                                                        |
+| Status             | Closed. BB-02 passed on firstfrost.app on 2026-12-16. Fixed in #83. Confirmation test: `apps/web/src/pages/entryForm.test.ts`.                                                                                                                                        |
 
 ## DEF-02
 
@@ -35,7 +35,7 @@
 | Actual             | No entry saved, but the message is zod's default: "Too small: expected number to be >=-60". The frost check on the same page gives the plain message for the same value.                            |
 | Severity           | **Minor**: wording only; the bad value is still refused.                                                                                                                                            |
 | Priority           | **Low**: fix with other polish, or with DEF-01 since it is in the same flow.                                                                                                                        |
-| Status             | Fixed in #83: `lowC` uses `FORECAST_LOW_RANGE` and the frost check's messages. Confirmation test: `packages/core/src/gardens.test.ts` (fails on `main`, passes with the fix). Retest: BB-04, BB-06. |
+| Status             | Closed. BB-04 and BB-06 passed on firstfrost.app on 2026-12-16. Fixed in #83. Confirmation test: `packages/core/src/gardens.test.ts`.                                                               |
 
 ## Lifecycle
 
