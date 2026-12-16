@@ -36,18 +36,18 @@ Two techniques: **equivalence partitioning (EP)** and **boundary value analysis 
 
 ## 3. Test cases
 
-Run every case on `main` first. Fill in **Actual result** with what the screen shows, word for word for error messages, and **Status** with Pass or Fail.
+Initial run on 2026-12-16 in Chrome at https://firstfrost.app before #83 merged. BB-01 through BB-06 used a basil planting in the outdoor garden `Test bed`.
 
-| ID    | Technique | Input                                                | Expected result                                                  | Actual result | Status |
-| ----- | --------- | ---------------------------------------------------- | ---------------------------------------------------------------- | ------------- | ------ |
-| BB-01 | EP-1      | Low `-3`, Covered ticked                             | Entry added; the list shows "low -3 °C, covered"                 |               |        |
-| BB-02 | EP-2      | Low left blank, Covered ticked                       | An error under Low asks for the low; no entry is added           |               |        |
-| BB-03 | BVA       | Low `-60`                                            | Entry added; shows "low -60 °C"                                  |               |        |
-| BB-04 | BVA       | Low `-61`                                            | No entry added; the message says the low must be -60°C or warmer |               |        |
-| BB-05 | BVA       | Low `20`                                             | Entry added; shows "low 20 °C"                                   |               |        |
-| BB-06 | BVA       | Low `21`                                             | No entry added; the message says the low must be 20°C or colder  |               |        |
-| BB-07 | BVA, EP-5 | Register with an 11-character password `abcdefghijk` | Not registered; "Password must be at least 12 characters."       |               |        |
-| BB-08 | BVA, EP-6 | Register with a 12-character password `abcdefghijkl` | Account created and signed in                                    |               |        |
+| ID    | Technique | Input                                                | Expected result                                                  | Actual result                                                                                                 | Status |
+| ----- | --------- | ---------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------ |
+| BB-01 | EP-1      | Low `-3`, Covered ticked                             | Entry added; the list shows "low -3 °C, covered"                 | Saved “low -3 °C, covered”.                                                                                   | Pass   |
+| BB-02 | EP-2      | Low left blank, Covered ticked                       | An error under Low asks for the low; no entry is added           | Saved “low 0 °C, covered” without an error (DEF-01).                                                          | Fail   |
+| BB-03 | BVA       | Low `-60`                                            | Entry added; shows "low -60 °C"                                  | Saved “low -60 °C, uncovered”.                                                                                | Pass   |
+| BB-04 | BVA       | Low `-61`                                            | No entry added; the message says the low must be -60°C or warmer | No entry added. “Check the highlighted fields.” Low showed “Too small: expected number to be >=-60” (DEF-02). | Fail   |
+| BB-05 | BVA       | Low `20`                                             | Entry added; shows "low 20 °C"                                   | Saved “low 20 °C, uncovered”.                                                                                 | Pass   |
+| BB-06 | BVA       | Low `21`                                             | No entry added; the message says the low must be 20°C or colder  | No entry added. “Check the highlighted fields.” Low showed “Too big: expected number to be <=20” (DEF-02).    | Fail   |
+| BB-07 | BVA, EP-5 | Register with an 11-character password `abcdefghijk` | Not registered; "Password must be at least 12 characters."       | Awaiting confirmation of the 11-character signup result.                                                      |        |
+| BB-08 | BVA, EP-6 | Register with a 12-character password `abcdefghijkl` | Account created and signed in                                    | Signup completed. The dashboard showed “Signed in as” and a Gardens link.                                     | Pass   |
 
 ## 4. How to run them
 
