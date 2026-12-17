@@ -138,7 +138,7 @@ services:
   # Planting journals (ADR-011). Same tier and rules as Postgres: data network only,
   # passwords as secret files, least-privilege users made on first start.
   mongo:
-    image: mongo:8.3@sha256:cfdf8c0faa29e1c50bc05925ce0851a5f358c43fe0ae352f605e6c17b1969b7b
+    image: mongo:9.0@sha256:798193aa1672bb8afd04afd2d1cca5db88e9f2f4a269215e984fbb9ecebcdee5
     # WiredTiger takes half the RAM it can see by default, which is the host's, not the
     # container's limit. A quarter gigabyte is plenty for journals and stays under 512M.
     command: ['mongod', '--wiredTigerCacheSizeGB', '0.25']
