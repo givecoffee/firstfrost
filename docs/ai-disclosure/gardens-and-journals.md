@@ -51,21 +51,6 @@ Act as a senior data engineer reviewing a polyglot persistence design before rel
 
 ## Flaws, hallucinations and fixes I found
 
-<!--
-Write this section yourself, from your own review, with only what you actually found.
-
-Checklist:
-- Normalization: is every table in 3NF? Is any fact stored in two places?
-- Foreign keys: does every relationship have one, and is each ON DELETE rule what you want?
-- Indexes: is every foreign key indexed? Does each index match a real query?
-- Injection: is every query parameterized? Try a value like ' OR '1'='1 and an object like {"$ne": null}.
-- NoSQL modelling: is embedding the right call for journal entries? What stops a document growing forever?
-- IDs: UUIDv7 from Postgres for rows, app-generated UUIDv7 for entries. Is any id guessable or reused across the two stores in a way that matters?
-
-For each finding: what the AI wrote, why it's a problem, what you changed (link the commit).
-If something was fine, say what you checked and how you confirmed it.
--->
-
 I ran this week on my Windows PC: Git Bash, with Docker Desktop and the full stack behind the load balancer on port 8081. I found four problems in Claude's work. Three are fixed, and one gap isn't fixed yet.
 
 1. **A MongoDB outage broke more than journals (fixed).** With MongoDB stopped, `GET /api/journals` answered 500 "Something went wrong." after 5.02 seconds, both times, where a database being down should say so with a 503. Renaming and then deleting a garden both answered 500, so the app told me they failed. When MongoDB came back, the deleted garden's journal was still in my list, under the garden's old name: the rename never reached it, and nothing cleaned it up, although a code comment and ADR-011 said otherwise. In Claude's run the load balancer also benched each API replica that answered 500, so the gardens page went down with the journals; on my PC gardens still answered 200. [PR #75](https://github.com/givecoffee/firstfrost/pull/75) fixed all of it. After the merge, `data-qa.sh` checks 5a to 5i passed on my PC: journals answer 503 with "Journals are unavailable right now. Try again in a few minutes.", gardens keep loading, a rename answers 200 and a delete 204, and once MongoDB is back the journal shows the new name and the deleted garden's journal is gone.
@@ -83,7 +68,7 @@ What I checked and confirmed on the same run:
 
 ## Claude's audit against my checklist
 
-Claude went through the checklist above after the build, by reading the code and config and the QA scripts that CI runs. Claude's workspace couldn't run Docker, so an item marked _in CI_ was shown by [CI's full-stack QA on main](https://github.com/givecoffee/firstfrost/actions/runs/48905376640); everything else was read, not run. These are Claude's findings, not mine, until I confirm them. **Open** marks something that isn't fixed yet.
+Claude went through my review checklist (normalization, foreign keys, indexes, injection, NoSQL modelling and ids) after the build, by reading the code and config and the QA scripts that CI runs. Claude's workspace couldn't run Docker, so an item marked _in CI_ was shown by [CI's full-stack QA on main](https://github.com/givecoffee/firstfrost/actions/runs/48905376640); everything else was read, not run. These are Claude's findings, not mine, until I confirm them. **Open** marks something that isn't fixed yet.
 
 - **Normalization:** the Postgres tables are in 3NF: crop facts live in `crops`, not on plantings, and each column depends only on its own row. The deliberate copies are in MongoDB: each journal keeps the garden name, crop name and label so a list needs no join (ADR-011). A rename updates those copies after the Postgres commit, so if MongoDB is down at that moment, a journal kept the old name until the next rename; since PR #75 the owner's next journal list copies the current names back in.
 - **Foreign keys:** every relationship has one. Account to gardens to plantings cascade, a crop in use is `RESTRICT`, and frost checks go with their garden. _In CI:_ `data-qa.sh` 1k, the database refuses an orphan planting.
