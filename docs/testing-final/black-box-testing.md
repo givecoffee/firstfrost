@@ -63,8 +63,8 @@ Switch to the fix with `git switch fix/journal-entry-amounts` (or pull `main` on
 
 Retested on https://firstfrost.app on 2026-12-16. The basil journal stayed at five entries throughout.
 
-| ID    | Defect | Actual result after the fix                            | Status |
-| ----- | ------ | ------------------------------------------------------ | ------ |
-| BB-02 | DEF-01 | No entry saved. “Enter the low in °C.”                 | Pass   |
-| BB-04 | DEF-02 | No entry saved. “The low must be -60°C or warmer.”     | Pass   |
-| BB-06 | DEF-02 | No entry saved. “The low must be 20°C or colder.”      | Pass   |
+| ID    | Defect | Actual result after the fix                        | Status |
+| ----- | ------ | -------------------------------------------------- | ------ |
+| BB-02 | DEF-01 | No entry saved. “Enter the low in °C.”             | Pass   |
+| BB-04 | DEF-02 | No entry saved. “The low must be -60°C or warmer.” | Pass   |
+| BB-06 | DEF-02 | No entry saved. “The low must be 20°C or colder.”  | Pass   |

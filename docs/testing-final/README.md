@@ -23,17 +23,16 @@ FirstFrost is a seasonal garden and hydroponic tracker. A gardener registers, ad
 
 ## Deliverables
 
-| Rubric item                    | Where                                                                                                                          |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| Test plan                      | [test-plan.md](test-plan.md)                                                                                                   |
-| Static testing                 | [static-testing.md](static-testing.md)                                                                                         |
-| Black-box testing              | [black-box-testing.md](black-box-testing.md)                                                                                   |
-| White-box testing              | [white-box-testing.md](white-box-testing.md), [`packages/core/src/whitebox.test.ts`](../../packages/core/src/whitebox.test.ts) |
-| Coverage report                | [coverage-report.txt](coverage-report.txt)                                                                                     |
-| Defect reports                 | [defect-reports.md](defect-reports.md)                                                                                         |
-| AI-assisted testing            | [ai-assisted-testing.md](ai-assisted-testing.md)                                                                               |
-| Presentation and demonstration | [presentation-outline.md](presentation-outline.md), [demo-run-sheet.md](demo-run-sheet.md)                                     |
-| Partner contribution summary   | [partner-contribution.md](partner-contribution.md)                                                                             |
+| Rubric item                  | Where                                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Test plan                    | [test-plan.md](test-plan.md)                                                                                                   |
+| Static testing               | [static-testing.md](static-testing.md)                                                                                         |
+| Black-box testing            | [black-box-testing.md](black-box-testing.md)                                                                                   |
+| White-box testing            | [white-box-testing.md](white-box-testing.md), [`packages/core/src/whitebox.test.ts`](../../packages/core/src/whitebox.test.ts) |
+| Coverage report              | [coverage-report.txt](coverage-report.txt)                                                                                     |
+| Defect reports               | [defect-reports.md](defect-reports.md)                                                                                         |
+| AI-assisted testing          | [ai-assisted-testing.md](ai-assisted-testing.md)                                                                               |
+| Partner contribution summary | [partner-contribution.md](partner-contribution.md)                                                                             |
 
 ## Running the tests
 

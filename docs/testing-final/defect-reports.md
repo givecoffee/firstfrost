@@ -1,9 +1,9 @@
 # Defect reports
 
-| ID     | Title                                               | Severity | Priority | Status                    |
-| ------ | --------------------------------------------------- | -------- | -------- | ------------------------- |
-| DEF-01 | A blank frost low is saved as 0 °C                  | Major    | High     | Closed                    |
-| DEF-02 | Frost journal entries show technical range messages | Minor    | Low      | Closed                    |
+| ID     | Title                                               | Severity | Priority | Status |
+| ------ | --------------------------------------------------- | -------- | -------- | ------ |
+| DEF-01 | A blank frost low is saved as 0 °C                  | Major    | High     | Closed |
+| DEF-02 | Frost journal entries show technical range messages | Minor    | Low      | Closed |
 
 ## DEF-01
 
@@ -25,17 +25,17 @@
 
 **Title:** Frost journal entries show technical range messages
 
-| Field              | Detail                                                                                                                                                                                              |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Related test       | Manual review finding SR-01; black-box BB-04 and BB-06                                                                                                                                              |
-| Environment        | Local stack from `main`; web at http://localhost:5173                                                                                                                                               |
-| Steps to reproduce | As DEF-01, but type `-61` in **Low (°C)** and press **Add entry**.                                                                                                                                  |
-| Code location      | `packages/core/src/gardens.ts` line 103: `lowC: z.number().min(-60).max(20)`, with no messages and the range written out instead of using `FORECAST_LOW_RANGE`.                                     |
-| Expected           | No entry saved, and the same message as the frost check: "The low must be -60°C or warmer."                                                                                                         |
-| Actual             | No entry saved, but the message is zod's default: "Too small: expected number to be >=-60". The frost check on the same page gives the plain message for the same value.                            |
-| Severity           | **Minor**: wording only; the bad value is still refused.                                                                                                                                            |
-| Priority           | **Low**: fix with other polish, or with DEF-01 since it is in the same flow.                                                                                                                        |
-| Status             | Closed. BB-04 and BB-06 passed on firstfrost.app on 2026-12-16. Fixed in #83. Confirmation test: `packages/core/src/gardens.test.ts`.                                                               |
+| Field              | Detail                                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Related test       | Manual review finding SR-01; black-box BB-04 and BB-06                                                                                                                   |
+| Environment        | Local stack from `main`; web at http://localhost:5173                                                                                                                    |
+| Steps to reproduce | As DEF-01, but type `-61` in **Low (°C)** and press **Add entry**.                                                                                                       |
+| Code location      | `packages/core/src/gardens.ts` line 103: `lowC: z.number().min(-60).max(20)`, with no messages and the range written out instead of using `FORECAST_LOW_RANGE`.          |
+| Expected           | No entry saved, and the same message as the frost check: "The low must be -60°C or warmer."                                                                              |
+| Actual             | No entry saved, but the message is zod's default: "Too small: expected number to be >=-60". The frost check on the same page gives the plain message for the same value. |
+| Severity           | **Minor**: wording only; the bad value is still refused.                                                                                                                 |
+| Priority           | **Low**: fix with other polish, or with DEF-01 since it is in the same flow.                                                                                             |
+| Status             | Closed. BB-04 and BB-06 passed on firstfrost.app on 2026-12-16. Fixed in #83. Confirmation test: `packages/core/src/gardens.test.ts`.                                    |
 
 ## Lifecycle
 
