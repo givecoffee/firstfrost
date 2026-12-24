@@ -177,7 +177,7 @@ services:
   # Frost-check jobs (ADR-012). Same tier as the databases. Users, permissions and the
   # queues come from definition files at boot (infra/rabbitmq), not from the apps.
   rabbitmq:
-    image: rabbitmq:4.4-management-alpine@sha256:e9c134e8b52728c318298028ece105cee663df795de370155869843fcdd04a1a
+    image: rabbitmq:4.4-management-alpine@sha256:6d46b6db6905068152b2930d3301ec7a8ab5ed4b287e2c8f57f23c86a338cd5a
     <<: *hardened
     # The node's name comes from the hostname, and its data folder is named after the node.
     # A fixed hostname keeps the same folder, and the queued jobs in it, when the container
