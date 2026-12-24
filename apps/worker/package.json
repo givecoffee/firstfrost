@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@firstfrost/core": "workspace:*",
-    "amqplib": "2.4.3",
+    "amqplib": "2.4.4",
     "kysely": "0.29.9",
     "pg": "8.23.1",
     "pino": "10.4.0",
