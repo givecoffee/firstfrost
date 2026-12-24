@@ -113,7 +113,7 @@ x-api-image: &api-image
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/db_superuser_password
     secrets: [db_superuser_password, db_migrator_password, db_app_password]
