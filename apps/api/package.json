@@ -19,7 +19,7 @@
     "@node-rs/argon2": "2.2.2",
     "@redis/client": "6.4.0",
     "amqplib": "2.4.3",
-    "hono": "4.13.24",
+    "hono": "5.0.4",
     "kysely": "0.29.9",
     "mongodb": "7.10.0",
     "pg": "8.23.1",
