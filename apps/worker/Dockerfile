@@ -4,7 +4,7 @@
 # Same shape as apps/api/Dockerfile (ADR-010): build in the Node image, then copy only the
 # node binary, the bundle and its two external runtime packages into an empty image.
 
-FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /repo
 RUN npm install -g pnpm@10.28.0
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc ./
@@ -17,7 +17,7 @@ COPY apps/worker apps/worker
 RUN pnpm --filter @firstfrost/worker build \
  && pnpm --filter @firstfrost/worker deploy --prod --legacy /out
 
-FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS node-runtime
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS node-runtime
 RUN mkdir -p /rootfs/lib /rootfs/usr/lib /rootfs/usr/local/bin /rootfs/etc /rootfs/tmp \
  && cp -a /lib/ld-musl-*.so.1 /lib/libc.musl-*.so.1 /rootfs/lib/ \
  && cp -a /usr/lib/libstdc++.so.6* /usr/lib/libgcc_s.so.1 /usr/lib/libatomic.so.1* /rootfs/usr/lib/ \
