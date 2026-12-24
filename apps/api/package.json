@@ -18,7 +18,7 @@
     "@hono/node-server": "2.1.11",
     "@node-rs/argon2": "2.2.2",
     "@redis/client": "6.4.0",
-    "amqplib": "2.4.3",
+    "amqplib": "2.4.4",
     "hono": "4.13.24",
     "kysely": "0.29.9",
     "mongodb": "7.10.0",
