@@ -8,7 +8,7 @@
 # Base images are pinned by digest, not just tag: a tag can be pushed again with different
 # contents, a digest can't. Dependabot (docker ecosystem) proposes new digests as a PR, and
 # both FROM lines below must name the same one.
-FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /repo
 # Node 26 no longer ships Corepack, so pnpm is installed at the version package.json pins.
 RUN npm install -g pnpm@10.28.0
@@ -25,7 +25,7 @@ RUN pnpm --filter @firstfrost/api build \
 
 # What the runtime needs from the Node image: the node binary and the four shared libraries
 # it links against (musl, libstdc++, libgcc, libatomic). Nothing else.
-FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS node-runtime
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS node-runtime
 RUN mkdir -p /rootfs/lib /rootfs/usr/lib /rootfs/usr/local/bin /rootfs/etc /rootfs/tmp \
  && cp -a /lib/ld-musl-*.so.1 /lib/libc.musl-*.so.1 /rootfs/lib/ \
  && cp -a /usr/lib/libstdc++.so.6* /usr/lib/libgcc_s.so.1 /usr/lib/libatomic.so.1* /rootfs/usr/lib/ \
